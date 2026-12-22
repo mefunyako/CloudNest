@@ -319,8 +319,7 @@ internal fun SegmentedFilters(labels: List<String>, selected: Int, enabled: Bool
                         val tone by animateColorAsState(if (current) colors.primary else colors.onSurfaceVariant,
                             CloudMotion.tween(CloudMotion.control), label = "筛选文字")
                         Box(Modifier.weight(1f).fillMaxHeight().heightIn(min = CloudSpacing.touch).clip(CircleShape)
-                            .selectable(current, interactionSource = null, indication = null, enabled = enabled,
-                                role = Role.Tab, onClick = { onSelect(index) }),
+                            .selectable(current, enabled = enabled, role = Role.Tab, onClick = { onSelect(index) }),
                             contentAlignment = Alignment.Center) {
                             Text(label, Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
                                 style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
