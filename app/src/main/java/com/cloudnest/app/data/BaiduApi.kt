@@ -75,7 +75,7 @@ private suspend fun Call.await(): Response = suspendCancellableCoroutine { conti
             if (continuation.isActive) continuation.resumeWithException(IOException("连接百度网盘失败，请检查网络后重试"))
         }
         override fun onResponse(call: Call, response: Response) {
-            continuation.resume(response) { response.close() }
+            continuation.resume(response) { _, value, _ -> value.close() }
         }
     })
 }

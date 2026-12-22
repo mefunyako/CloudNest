@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -57,7 +58,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.cloudnest.app.AppLanguage
 import com.cloudnest.app.Appearance
 import com.cloudnest.app.CloudModel
@@ -617,6 +618,7 @@ internal fun ChoiceDialog(title: String, choices: List<String>, selected: Int, c
 @Composable
 private fun OpenShareLinkDialog(close: () -> Unit, open: (ShareLink) -> Unit) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val input = rememberTextFieldState()
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     val colors = MaterialTheme.colorScheme
@@ -628,7 +630,7 @@ private fun OpenShareLinkDialog(close: () -> Unit, open: (ShareLink) -> Unit) {
         TextButton(onClick = close) { Text(stringResource(R.string.cancel)) }
         Button(onClick = {
             val link = ShareLink.parse(input.text.toString())
-            if (link != null) open(link) else error = context.getString(R.string.share_link_invalid)
+            if (link != null) open(link) else error = resources.getString(R.string.share_link_invalid)
         }, enabled = input.text.isNotBlank(), shape = MaterialTheme.shapes.small,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
             Text(stringResource(R.string.open_link))
@@ -647,7 +649,7 @@ private fun OpenShareLinkDialog(close: () -> Unit, open: (ShareLink) -> Unit) {
                     val clip = clipboard?.primaryClip
                     val item = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
                     val pasted = item?.text?.toString() ?: item?.uri?.toString()
-                    if (pasted.isNullOrBlank()) error = context.getString(R.string.clipboard_no_link)
+                    if (pasted.isNullOrBlank()) error = resources.getString(R.string.clipboard_no_link)
                     else {
                         input.setTextAndPlaceCursorAtEnd(pasted)
                         error = null

@@ -29,6 +29,9 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.*
@@ -50,6 +53,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -62,11 +66,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.ImageLoader
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
+import coil3.ImageLoader
+import coil3.compose.AsyncImage
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.ImageRequest
 import com.cloudnest.app.R
 import com.cloudnest.app.CloudModel
+import com.cloudnest.app.ThumbnailHttpClient
 import com.cloudnest.app.data.DriveFile
 import com.cloudnest.app.data.FileKind
 import com.cloudnest.app.data.childPath
@@ -95,6 +101,7 @@ internal fun FileBrowser(model: CloudModel, browser: FileBrowserState, onShare: 
     val active = LocalPageActive.current
     suspend fun current() = model.api.active(accountId)
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -102,8 +109,13 @@ internal fun FileBrowser(model: CloudModel, browser: FileBrowserState, onShare: 
     var order by rememberSaveable { mutableStateOf("name") }
     var desc by rememberSaveable { mutableStateOf(false) }
     var search by rememberSaveable { mutableStateOf(false) }
-    var input by rememberSaveable { mutableStateOf("") }
+    val input = rememberTextFieldState()
     var keyword by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(input) {
+        snapshotFlow { input.text.isBlank() }.collect { blank ->
+            if (blank) keyword = ""
+        }
+    }
     var historySelection by remember { mutableStateOf(emptySet<String>()) }
     var add by remember { mutableStateOf(false) }
     var hideAdd by remember(path, order, desc, model.grid) { mutableStateOf(false) }
@@ -201,7 +213,7 @@ internal fun FileBrowser(model: CloudModel, browser: FileBrowserState, onShare: 
         focus.clearFocus()
         keyboard?.hide()
         search = false
-        input = ""
+        input.clearText()
         keyword = ""
         historySelection = emptySet()
     }
@@ -232,7 +244,7 @@ internal fun FileBrowser(model: CloudModel, browser: FileBrowserState, onShare: 
         model.recordQuery(clean)
         browser.clearSelection()
         historySelection = emptySet()
-        input = clean
+        if (input.text.toString() != clean) input.setTextAndPlaceCursorAtEnd(clean)
         if (keyword == clean) model.refresh() else keyword = clean
     }
     fun beginSelection() {
@@ -311,8 +323,8 @@ internal fun FileBrowser(model: CloudModel, browser: FileBrowserState, onShare: 
                         else if (!atRoot) ActionIcon(Icons.AutoMirrored.Filled.ArrowBack,
                             stringResource(R.string.back_home), { navigate("/") })
                     }
-                    FileSearchField(input, { input = it; if (it.isBlank()) keyword = "" },
-                        onFocus = { search = true; hideAdd = false }, submit = { submit(input) },
+                    FileSearchField(input,
+                        onFocus = { search = true; hideAdd = false }, submit = { submit(input.text.toString()) },
                         modifier = Modifier.weight(1f), enabled = !selecting)
                     if (!atRoot && !search && !selecting) HomeOverflow(openLink, openOffline)
                 }
@@ -431,7 +443,7 @@ internal fun FileBrowser(model: CloudModel, browser: FileBrowserState, onShare: 
         }
         "batchRename" -> BatchRenameSheet(action.files, files, ::close) { changes ->
             close()
-            perform(context.getString(R.string.batch_rename_done, changes.size)) {
+            perform(resources.getString(R.string.batch_rename_done, changes.size)) {
                 try {
                     model.api.rename(current(), changes)
                 } catch (e: Exception) {
@@ -745,7 +757,7 @@ private fun FileThumbnail(file: DriveFile, thumbnailClient: OkHttpClient?, modif
             val request = remember(context, thumbnail, thumbnailClient) {
                 ImageRequest.Builder(context).data(thumbnail).apply {
                     if (thumbnailClient != null) {
-                        tag(OkHttpClient::class.java, thumbnailClient)
+                        extras[ThumbnailHttpClient] = thumbnailClient
                         memoryCacheKey("thumbnail:$thumbnail")
                     }
                 }.build()
@@ -768,7 +780,9 @@ private fun ImageDialog(model: CloudModel, file: DriveFile, close: () -> Unit) {
         try {
             val session = model.current()
             source = model.api.downloadUrl(file).toString()
-            loader = ImageLoader.Builder(context).okHttpClient(model.api.mediaClient(session))
+            val client = model.api.mediaClient(session)
+            loader = ImageLoader.Builder(context)
+                .components { add(OkHttpNetworkFetcherFactory(client)) }
                 .diskCache(null).memoryCache(null).build()
         } catch (e: CancellationException) {
             throw e
@@ -782,8 +796,9 @@ private fun ImageDialog(model: CloudModel, file: DriveFile, close: () -> Unit) {
                 when {
                     failure != null -> Text(failure.orEmpty())
                     source == null || currentLoader == null -> LoadingSpinner()
-                    else -> AsyncImage(source, file.name, currentLoader, Modifier.fillMaxWidth().height(360.dp),
-                        contentScale = ContentScale.Fit, onError = { failure = "这张图片无法预览" })
+                    else -> AsyncImage(source, file.name, currentLoader,
+                        Modifier.fillMaxWidth().height(360.dp), contentScale = ContentScale.Fit,
+                        onError = { failure = "这张图片无法预览" })
                 }
             }
         }, confirmButton = { TextButton(onClick = close) { Text(stringResource(R.string.close)) } })

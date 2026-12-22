@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -106,6 +107,7 @@ internal fun TransferScreen(model: CloudModel, transfers: List<TransferItem>, se
     val filters = TransferFilter.entries
     val active = LocalPageActive.current
     val context = LocalContext.current
+    val resources = LocalResources.current
     val selecting = selection.active
     val account = model.session?.id
     val uploads = transfers.filter { it.spec.upload }
@@ -180,7 +182,7 @@ internal fun TransferScreen(model: CloudModel, transfers: List<TransferItem>, se
                     model.action {
                         try {
                             model.transfers.cancel(item)
-                            model.showError(context.getString(if (item.spec.upload) R.string.upload_canceled else R.string.download_canceled))
+                            model.showError(resources.getString(if (item.spec.upload) R.string.upload_canceled else R.string.download_canceled))
                         } finally {
                             cancelling = false
                         }
@@ -202,7 +204,7 @@ internal fun TransferScreen(model: CloudModel, transfers: List<TransferItem>, se
                 try {
                     val failures = model.transfers.deleteTasks(account, targets, deleteLocal)
                     if (failures == 0) selection.clear()
-                    else model.showError(context.getString(R.string.items_not_deleted, failures))
+                    else model.showError(resources.getString(R.string.items_not_deleted, failures))
                 } finally {
                     selection.deleting = false
                 }
@@ -273,6 +275,7 @@ private fun TransferList(model: CloudModel, filter: TransferFilter, upload: Bool
 ) {
     val active = LocalPageActive.current
     val context = LocalContext.current
+    val resources = LocalResources.current
     val uris = remember(items) { items.mapNotNull(TransferItem::local).toSet() }
     val observeDownloads = !upload && active && uris.isNotEmpty()
     var revision by remember { mutableIntStateOf(0) }
@@ -327,21 +330,21 @@ private fun TransferList(model: CloudModel, filter: TransferFilter, upload: Bool
                     onOpen = {
                         if (item.localFolder != null) {
                             if (!openDownloadLocation(context, directory, "")) {
-                                model.showError(context.getString(R.string.cannot_open_download_location))
+                                model.showError(resources.getString(R.string.cannot_open_download_location))
                             }
                         } else item.local?.let {
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))
                                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
                                 .onFailure {
                                     revision++
-                                    model.showError(context.getString(R.string.cannot_open_in_directory, directory))
+                                    model.showError(resources.getString(R.string.cannot_open_in_directory, directory))
                                 }
                         }
                     },
                     onLocation = {
                         if (item.spec.upload) openDriveLocation(parentPath(item.spec.path))
                         else if (!openDownloadLocation(context, directory, local?.volume.orEmpty())) {
-                            model.showError(context.getString(R.string.cannot_open_download_location))
+                            model.showError(resources.getString(R.string.cannot_open_download_location))
                         }
                     },
                 )

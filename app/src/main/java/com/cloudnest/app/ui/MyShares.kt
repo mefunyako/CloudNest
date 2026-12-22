@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -37,6 +38,7 @@ import java.util.Date
 @Composable
 internal fun MySharesScreen(model: CloudModel, selection: ListSelection<String>, share: (String) -> Unit, close: () -> Unit) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val locale = LocalConfiguration.current.locales[0]
     val dateFormatter = remember(locale) { DateFormat.getDateTimeInstance(DateFormat.DEFAULT, DateFormat.DEFAULT, locale) }
     val account = model.session ?: return
@@ -210,7 +212,7 @@ internal fun MySharesScreen(model: CloudModel, selection: ListSelection<String>,
                 selection.action = null
                 changeShares {
                     model.cancelShares(account.id, chosen)
-                    model.showError(context.getString(R.string.shares_canceled, chosen.size))
+                    model.showError(resources.getString(R.string.shares_canceled, chosen.size))
                 }
             }, danger = true)
         }, dismissButton = { TextButton(onClick = { selection.action = null }) { Text(stringResource(R.string.back)) } })

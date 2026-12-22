@@ -13,8 +13,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.ViewList
@@ -39,7 +41,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -69,35 +70,34 @@ internal fun HomeOverflow(openLink: () -> Unit, openOffline: (() -> Unit)? = nul
 }
 
 @Composable
-internal fun FileSearchField(value: String, onChange: (String) -> Unit, onFocus: () -> Unit, submit: () -> Unit,
+internal fun FileSearchField(state: TextFieldState, onFocus: () -> Unit, submit: () -> Unit,
     modifier: Modifier = Modifier, enabled: Boolean = true,
 ) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
-    BasicTextField(value, onChange,
+    BasicTextField(state,
         modifier.heightIn(min = CloudSpacing.touch).focusRequester(focus)
             .onFocusChanged { if (it.isFocused) onFocus() },
-        enabled = enabled, singleLine = true, interactionSource = interaction,
+        enabled = enabled, lineLimits = TextFieldLineLimits.SingleLine, interactionSource = interaction,
         textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface.copy(alpha = if (enabled) 1f else 0.38f)),
         cursorBrush = SolidColor(colors.primary),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { submit() }),
-    ) { innerTextField ->
-        TextFieldDefaults.DecorationBox(value, innerTextField, enabled, singleLine = true,
-            visualTransformation = VisualTransformation.None, interactionSource = interaction,
+        onKeyboardAction = { submit() },
+        decorator = TextFieldDefaults.decorator(state, enabled, TextFieldLineLimits.SingleLine,
+            outputTransformation = null, interactionSource = interaction,
             placeholder = { Text(stringResource(R.string.search_files), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             leadingIcon = {
                 IconButton(enabled = enabled, onClick = {
-                    if (value.isBlank()) {
+                    if (state.text.isBlank()) {
                         focus.requestFocus()
                         keyboard?.show()
                     } else submit()
                 }) { Icon(Icons.Outlined.Search, stringResource(R.string.search)) }
             },
-            trailingIcon = if (value.isNotEmpty()) {
-                { IconButton(enabled = enabled, onClick = { onChange("") }) {
+            trailingIcon = if (state.text.isNotEmpty()) {
+                { IconButton(enabled = enabled, onClick = state::clearText) {
                     Icon(Icons.Outlined.Close, stringResource(R.string.clear_search))
                 } }
             } else null,
@@ -105,8 +105,8 @@ internal fun FileSearchField(value: String, onChange: (String) -> Unit, onFocus:
             container = {
                 Box(Modifier.fillMaxSize().padding(vertical = 1.5.dp).background(colors.surfaceContainerHigh, CircleShape))
             },
-        )
-    }
+        ),
+    )
 }
 
 private val fileOrders = linkedMapOf("name" to R.string.file_name, "time" to R.string.modified_time, "size" to R.string.file_size)

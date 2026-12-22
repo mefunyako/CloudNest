@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -70,6 +71,7 @@ private enum class OfflineFilter(@get:StringRes val label: Int, @get:StringRes v
 internal fun OfflineDownloadScreen(model: CloudModel, account: DriveSession, close: () -> Unit, openLocation: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var tasks by remember { mutableStateOf<List<OfflineTask>>(emptyList()) }
     var next by remember { mutableStateOf<Int?>(0) }
@@ -116,7 +118,7 @@ internal fun OfflineDownloadScreen(model: CloudModel, account: DriveSession, clo
             val page = model.api.offlineTasks(session, start)
             val previous = tasks.associateBy(OfflineTask::id)
             if (!reset && page.next != null && page.tasks.none { it.id !in previous }) {
-                throw IOException(context.getString(R.string.load_failed))
+                throw IOException(resources.getString(R.string.load_failed))
             }
             val fetched = page.tasks.map { task -> previous[task.id]?.withUpdate(task) ?: task }
             tasks = if (reset) fetched else (tasks + fetched).associateBy(OfflineTask::id).values.toList()
@@ -141,13 +143,13 @@ internal fun OfflineDownloadScreen(model: CloudModel, account: DriveSession, clo
             adding = false
             submitError = null
             filter = OfflineFilter.Downloading
-            val message = if (result.submitted == 1) context.getString(R.string.offline_submitted)
-                else context.getString(R.string.offline_batch_submitted, result.submitted)
+            val message = if (result.submitted == 1) resources.getString(R.string.offline_submitted)
+                else resources.getString(R.string.offline_batch_submitted, result.submitted)
             model.showError(message)
         } else {
             val detail = result.firstError?.let(::errorMessage).orEmpty()
             submitError = if (result.submitted == 0 && result.unsubmitted.size == 1) detail
-                else context.getString(R.string.offline_batch_partial, result.submitted, result.unsubmitted.size, detail)
+                else resources.getString(R.string.offline_batch_partial, result.submitted, result.unsubmitted.size, detail)
         }
         model.clearOfflineResult(account.id)
         if (result.submitted > 0) scope.launch {
@@ -188,7 +190,7 @@ internal fun OfflineDownloadScreen(model: CloudModel, account: DriveSession, clo
                     tasks = tasks.map { if (it.id == task.id && detail != null) it.withUpdate(detail) else it }
                     value(refreshed)
                 }
-                if (text.isBlank()) model.showError(context.getString(missing)) else use(text)
+                if (text.isBlank()) model.showError(resources.getString(missing)) else use(text)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -293,7 +295,7 @@ internal fun OfflineDownloadScreen(model: CloudModel, account: DriveSession, clo
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: OfflineFilesUnavailable) {
-                            model.showError(context.getString(R.string.offline_delete_files_unavailable))
+                            model.showError(resources.getString(R.string.offline_delete_files_unavailable))
                         } catch (e: Exception) {
                             model.showError(errorMessage(e))
                         } finally {

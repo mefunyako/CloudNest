@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.cloudnest.app.R
@@ -31,6 +32,7 @@ private enum class RecycleAction { Restore, Delete }
 internal fun RecycleScreen(model: CloudModel, account: DriveSession, selection: ListSelection<Long>, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val locale = LocalConfiguration.current.locales[0]
     val active = LocalPageActive.current
     val listState = rememberLazyListState()
@@ -88,7 +90,7 @@ internal fun RecycleScreen(model: CloudModel, account: DriveSession, selection: 
                     RecycleAction.Restore -> targets.chunked(100).forEach { model.api.restoreRecycled(session, it) }
                     RecycleAction.Delete -> targets.chunked(100).forEach { model.api.deleteRecycled(session, it) }
                 }
-                model.showError(context.getString(when (action) {
+                model.showError(resources.getString(when (action) {
                     RecycleAction.Restore -> R.string.recycle_restored
                     RecycleAction.Delete -> R.string.recycle_deleted
                 }))

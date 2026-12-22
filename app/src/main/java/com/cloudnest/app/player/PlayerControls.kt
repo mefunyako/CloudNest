@@ -113,7 +113,10 @@ internal fun PlaybackTimeline(position: Long, duration: Long, seek: Float?, modi
             style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"))
         val colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = timelineFill,
             inactiveTrackColor = Color.White.copy(alpha = 0.26f))
-        Slider(fraction, onSeek, Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = "播放进度" },
+        val sliderState = rememberSliderState(fraction)
+        sliderState.value = fraction
+        Slider(state = sliderState, onValueChange = onSeek,
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = "播放进度" },
             enabled = enabled, onValueChangeFinished = onSeekFinished, colors = colors,
             thumb = {
                 Box(Modifier.size(width = 8.dp, height = 48.dp), contentAlignment = Alignment.Center) {
@@ -123,7 +126,7 @@ internal fun PlaybackTimeline(position: Long, duration: Long, seek: Float?, modi
             },
             track = { slider ->
                 Box(Modifier.height(48.dp), contentAlignment = Alignment.Center) {
-                    SliderDefaults.Track(slider, Modifier.fillMaxWidth().height(4.dp), colors = colors,
+                    SliderDefaults.Track(sliderState = slider, Modifier.fillMaxWidth().height(4.dp), colors = colors,
                         enabled = enabled, thumbTrackGapSize = 0.dp, drawStopIndicator = null)
                 }
             })

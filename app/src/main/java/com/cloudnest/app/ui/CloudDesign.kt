@@ -35,7 +35,9 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -51,6 +53,18 @@ import com.cloudnest.app.data.FileKind
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Button as MiuixButton
+import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator as MiuixCircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator as MiuixLinearProgressIndicator
+import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults as MiuixProgressIndicatorDefaults
+import top.yukonga.miuix.kmp.basic.Surface as MiuixSurface
+import top.yukonga.miuix.kmp.theme.Colors as MiuixColors
+import top.yukonga.miuix.kmp.theme.LocalContentColor as MiuixLocalContentColor
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.darkColorScheme as miuixDarkColorScheme
+import top.yukonga.miuix.kmp.theme.lightColorScheme as miuixLightColorScheme
 
 internal object CloudSpacing {
     val gap = 8.dp
@@ -114,10 +128,31 @@ private val cloudShapes = Shapes(
     extraLarge = RoundedCornerShape(26.dp),
 )
 
+private fun MiuixColors.withCloudColors(colors: ColorScheme) = copy(
+    primary = colors.primary,
+    onPrimary = colors.onPrimary,
+    primaryContainer = colors.primaryContainer,
+    onPrimaryContainer = colors.onPrimaryContainer,
+    background = colors.background,
+    onBackground = colors.onBackground,
+    surface = colors.surface,
+    onSurface = colors.onSurface,
+    surfaceVariant = colors.surfaceVariant,
+    error = colors.error,
+    onError = colors.onError,
+    errorContainer = colors.errorContainer,
+    onErrorContainer = colors.onErrorContainer,
+)
+
+private val cloudMiuixLight = miuixLightColorScheme().withCloudColors(cloudLight)
+private val cloudMiuixDark = miuixDarkColorScheme().withCloudColors(cloudDark)
+
 @Composable
 internal fun CloudTheme(dark: Boolean = false, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (dark) cloudDark else cloudLight, typography = cloudType,
-        shapes = cloudShapes, content = content)
+    MiuixTheme(colors = if (dark) cloudMiuixDark else cloudMiuixLight) {
+        MaterialTheme(colorScheme = if (dark) cloudDark else cloudLight, typography = cloudType,
+            shapes = cloudShapes, content = content)
+    }
 }
 
 internal val ColorScheme.usesDarkSurfaces: Boolean
@@ -132,7 +167,13 @@ internal fun loadingIndicatorColor(): Color =
 
 @Composable
 internal fun LoadingSpinner(modifier: Modifier = Modifier) {
-    CircularProgressIndicator(modifier, color = loadingIndicatorColor())
+    MiuixCircularProgressIndicator(
+        modifier = modifier,
+        colors = MiuixProgressIndicatorDefaults.progressIndicatorColors(
+            foregroundColor = loadingIndicatorColor(),
+            backgroundColor = MaterialTheme.colorScheme.outlineVariant,
+        ),
+    )
 }
 
 private val navigationIcons = listOf(Icons.Outlined.FolderOpen, Icons.Outlined.SwapVert, Icons.Outlined.Settings)
@@ -298,8 +339,11 @@ internal fun CloudCard(modifier: Modifier = Modifier, color: Color = MaterialThe
     showBorder: Boolean = true, content: @Composable () -> Unit,
 ) {
     val border = if (showBorder) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
-    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = color,
-        border = border, content = content)
+    val contentColor = contentColorFor(color)
+    MiuixSurface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = color,
+        contentColor = contentColor, border = border) {
+        CompositionLocalProvider(LocalContentColor provides contentColor, content = content)
+    }
 }
 
 @Composable
@@ -395,10 +439,12 @@ private fun fileArtworkStyle(name: String, kind: FileKind): FileArtworkStyle = w
 internal fun CloudProgress(value: Float, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val progress by animateFloatAsState(value.coerceIn(0f, 1f), CloudMotion.tween(CloudMotion.navigation), label = "进度")
-    LinearProgressIndicator(
-        progress = { progress }, modifier = modifier.fillMaxWidth().height(5.dp),
-        color = colors.primary,
-        trackColor = colors.surfaceVariant, gapSize = 0.dp, drawStopIndicator = {},
+    MiuixLinearProgressIndicator(
+        progress = { progress }, modifier = modifier.fillMaxWidth(), height = 5.dp,
+        colors = MiuixProgressIndicatorDefaults.progressIndicatorColors(
+            foregroundColor = colors.primary,
+            backgroundColor = colors.surfaceVariant,
+        ),
     )
 }
 
@@ -409,7 +455,8 @@ internal fun HeaderActionIcon(icon: ImageVector, label: String, onClick: () -> U
     val outline = if (colors.usesDarkSurfaces) Color.White.copy(alpha = 0.22f) else Color(0xFFE8E8E6)
     val border = if (enabled) outline else outline.copy(alpha = outline.alpha * 0.5f)
     val tint = colors.neutralContentColor.copy(alpha = if (enabled) 1f else 0.38f)
-    IconButton(onClick = onClick, modifier = Modifier.size(CloudSpacing.touch), enabled = enabled) {
+    MiuixIconButton(onClick = onClick, modifier = Modifier.size(CloudSpacing.touch).iconButtonSemantics(enabled),
+        enabled = enabled) {
         Box(Modifier.size(36.dp).background(background, CircleShape).border(1.dp, border, CircleShape),
             contentAlignment = Alignment.Center) {
             Icon(icon, label, Modifier.size(20.dp), tint = tint)
@@ -433,7 +480,8 @@ internal fun ActionIcon(
         primary -> colors.onPrimary
         else -> colors.primary
     }
-    IconButton(onClick = onClick, modifier = modifier.size(CloudSpacing.touch), enabled = enabled) {
+    MiuixIconButton(onClick = onClick, modifier = modifier.size(CloudSpacing.touch).iconButtonSemantics(enabled),
+        enabled = enabled) {
         Box(Modifier.size(36.dp).background(background.copy(alpha = if (enabled) 1f else 0.5f),
             MaterialTheme.shapes.small), contentAlignment = Alignment.Center) {
             Icon(icon, label, Modifier.size(20.dp), tint = if (enabled) tint else colors.onSurfaceVariant.copy(alpha = 0.55f))
@@ -441,14 +489,30 @@ internal fun ActionIcon(
     }
 }
 
+private fun Modifier.iconButtonSemantics(enabled: Boolean): Modifier = if (enabled) this else semantics {
+    disabled()
+    role = Role.Button
+}
+
 @Composable
 internal fun CloudButton(
     label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, danger: Boolean = false,
 ) {
-    Button(onClick, modifier.heightIn(min = CloudSpacing.touch), enabled = enabled, shape = MaterialTheme.shapes.small,
-        colors = if (danger) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error,
-            contentColor = MaterialTheme.colorScheme.onError) else ButtonDefaults.buttonColors()) {
-        Text(label, textAlign = TextAlign.Center)
+    MiuixButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = CloudSpacing.touch),
+        enabled = enabled,
+        cornerRadius = 12.dp,
+        colors = if (danger) MiuixButtonDefaults.buttonColors(
+            color = MaterialTheme.colorScheme.error,
+            contentColor = MaterialTheme.colorScheme.onError,
+        ) else MiuixButtonDefaults.buttonColorsPrimary(
+            color = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+        ),
+    ) {
+        Text(label, color = MiuixLocalContentColor.current, style = MaterialTheme.typography.labelLarge,
+            textAlign = TextAlign.Center)
     }
 }
 
@@ -499,7 +563,10 @@ internal fun CloudSheet(close: () -> Unit, modifier: Modifier = Modifier, scroll
     footer: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
     content: @Composable ColumnScope.(dismiss: (afterClosed: () -> Unit) -> Boolean) -> Unit,
 ) {
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val state = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
     val scope = rememberCoroutineScope()
     val finish by rememberUpdatedState(close)
     var hiding by remember { mutableStateOf(false) }
@@ -523,7 +590,7 @@ internal fun CloudSheet(close: () -> Unit, modifier: Modifier = Modifier, scroll
     val dismissSheet: () -> Unit = { dismiss {} }
     val colors = MaterialTheme.colorScheme
     val contentMaxHeight = if (maxHeight.isSpecified) {
-        val bottomInset = BottomSheetDefaults.windowInsets.asPaddingValues().calculateBottomPadding()
+        val bottomInset = BottomSheetDefaults.modalWindowInsets.asPaddingValues().calculateBottomPadding()
         // The default handle is 4 dp tall with 22 dp of padding on each side.
         (maxHeight - bottomInset - 48.dp).coerceAtLeast(0.dp)
     } else Dp.Unspecified

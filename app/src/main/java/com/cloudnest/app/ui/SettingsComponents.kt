@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import top.yukonga.miuix.kmp.basic.Switch as MiuixSwitch
 
 internal enum class SettingsIconColor(val light: Color, val dark: Color) {
     Blue(Color(0xFF245EBA), Color(0xFFABCBFF)),
@@ -92,7 +93,7 @@ internal fun SettingsSwitch(title: String, icon: ImageVector, color: SettingsIco
 ) {
     SettingsRow(title, icon, color, Modifier.toggleable(checked, enabled, role = Role.Switch, onValueChange = onChange)) {
         Box(Modifier.size(width = 40.dp, height = 28.dp), contentAlignment = Alignment.Center) {
-            Switch(checked, onCheckedChange = null, enabled = enabled,
+            MiuixSwitch(checked, onCheckedChange = null, enabled = enabled,
                 modifier = Modifier.wrapContentSize(unbounded = true).scale(0.74f))
         }
     }

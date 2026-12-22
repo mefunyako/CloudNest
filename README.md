@@ -1,6 +1,6 @@
 # 云栖
 
-面向安卓手机和平板的自用百度网盘客户端。项目使用 Kotlin、Jetpack Compose 和 Media3，面向 Android 16（API 36）构建，最低 Android 10。
+面向安卓手机和平板的自用百度网盘客户端。项目使用 Kotlin、Jetpack Compose、Miuix 和 Media3，最低支持 Android 10。
 
 ## 登录
 
@@ -30,7 +30,9 @@
 
 ## 构建
 
-使用 JDK 17、Android SDK Platform 36 和 Build Tools 36.0.0。
+使用 JDK 21、Android SDK Platform 37.2 和 Build Tools 37.0.0。
+
+应用目前以 Android 16（API 36）为运行目标，以便播放器在大屏设备上继续请求横竖屏切换。Android 17 会忽略面向 API 37 的应用在大屏上的方向限制。
 
 ```sh
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug

@@ -142,7 +142,7 @@ class PlaybackService : MediaSessionService() {
         })
         session = MediaSession.Builder(this, player).setCallback(object : MediaSession.Callback {
             override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
-                val result = MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                val result = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
                 if (controller.packageName == packageName) {
                     result.setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                         .add(SessionCommand(LOAD_MEDIA, Bundle.EMPTY))

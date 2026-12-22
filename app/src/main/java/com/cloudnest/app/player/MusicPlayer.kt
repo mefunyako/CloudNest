@@ -128,7 +128,10 @@ internal fun MusicPlayer(activity: PlayerActivity, metadata: MediaMetadata?, pos
                     val seekColors = SliderDefaults.colors(thumbColor = colors.onSurface, activeTrackColor = colors.onSurface,
                         inactiveTrackColor = colors.outlineVariant)
                     Column {
-                        Slider(value = if (trackDuration > 0L) (shownPosition.toDouble() / trackDuration).toFloat() else 0f,
+                        val seekFraction = if (trackDuration > 0L) (shownPosition.toDouble() / trackDuration).toFloat() else 0f
+                        val seekSliderState = rememberSliderState(seekFraction)
+                        seekSliderState.value = seekFraction
+                        Slider(state = seekSliderState,
                             onValueChange = { seek = it },
                             onValueChangeFinished = {
                                 seek?.let {
@@ -152,7 +155,7 @@ internal fun MusicPlayer(activity: PlayerActivity, metadata: MediaMetadata?, pos
                             },
                             track = { slider ->
                                 Box(Modifier.height(24.dp), contentAlignment = Alignment.Center) {
-                                    SliderDefaults.Track(slider, Modifier.fillMaxWidth().height(4.dp), colors = seekColors,
+                                    SliderDefaults.Track(sliderState = slider, Modifier.fillMaxWidth().height(4.dp), colors = seekColors,
                                         enabled = scrubbing, thumbTrackGapSize = 0.dp, drawStopIndicator = null)
                                 }
                             })
