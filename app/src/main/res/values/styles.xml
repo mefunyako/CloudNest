@@ -1,0 +1,14 @@
+<resources>
+    <style name="Theme.CloudNest" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowBackground">#FAFAF9</item>
+    </style>
+    <style name="Base.Theme.CloudNest.Playback" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+    <style name="Theme.CloudNest.Playback" parent="Base.Theme.CloudNest.Playback" />
+</resources>

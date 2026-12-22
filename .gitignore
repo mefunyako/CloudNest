@@ -1,0 +1,8 @@
+.gradle/
+.kotlin/
+**/build/
+local.properties
+cloudnest.local.properties
+cloudnest.release.properties
+*.jks
+.idea/
