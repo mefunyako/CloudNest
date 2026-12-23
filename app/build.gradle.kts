@@ -78,6 +78,7 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-rc06")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")

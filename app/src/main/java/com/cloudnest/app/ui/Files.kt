@@ -33,7 +33,6 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -81,6 +80,8 @@ import com.cloudnest.app.errorMessage
 import com.cloudnest.app.player.PlayerActivity
 import com.cloudnest.app.player.AudioPlayback
 import com.cloudnest.app.transfer.UploadSource
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -319,8 +320,9 @@ internal fun FileBrowser(model: CloudModel, browser: FileBrowserState, onShare: 
                 Row(Modifier.fillMaxWidth().then(hidden).padding(horizontal = CloudSpacing.gutter, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (!selecting) {
-                        if (search) ActionIcon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), ::closeSearch)
-                        else if (!atRoot) ActionIcon(Icons.AutoMirrored.Filled.ArrowBack,
+                        if (search) HeaderSymbolActionIcon(MiuixIcons.Symbol.ChevronBackward,
+                            stringResource(R.string.back), ::closeSearch)
+                        else if (!atRoot) HeaderSymbolActionIcon(MiuixIcons.Symbol.ChevronBackward,
                             stringResource(R.string.back_home), { navigate("/") })
                     }
                     FileSearchField(input,
@@ -713,29 +715,6 @@ private fun FileTile(file: DriveFile, selected: Boolean, model: CloudModel?, thu
             modifier = Modifier.size(CloudSpacing.touch).semantics { contentDescription = selectLabel }) {
             if (compact) Icon(Icons.Outlined.MoreVert, null)
             else FileSelectionMark(selected, Modifier)
-        }
-    }
-}
-
-@Composable
-private fun FileSelectionMark(selected: Boolean, modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
-    val dark = colors.usesDarkSurfaces
-    val mark = Modifier.size(14.dp)
-    Box(modifier, contentAlignment = Alignment.Center) {
-        if (selected) {
-            val blue = if (dark) colors.inversePrimary else colors.primary
-            Box(mark.background(blue, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Check, null, Modifier.size(12.dp), tint = Color.White)
-            }
-        } else {
-            val edge = remember(colors.outline) {
-                Brush.radialGradient(
-                    0.72f to colors.outline.copy(alpha = 0.30f),
-                    1f to colors.outline.copy(alpha = 0.13f),
-                )
-            }
-            Box(mark.border(2.dp, edge, CircleShape))
         }
     }
 }

@@ -7,9 +7,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,6 +22,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.CallOutMenu
 import top.yukonga.miuix.kmp.basic.Switch as MiuixSwitch
 
 internal enum class SettingsIconColor(val light: Color, val dark: Color) {
@@ -41,7 +43,7 @@ internal fun SettingsIconColor.tint(): Color =
 @Composable
 internal fun SettingsPageLayout(title: String, back: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-        Header(title, back = back)
+        Header(title, back = back, backSymbol = MiuixIcons.Symbol.ChevronBackward)
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
             .padding(horizontal = CloudSpacing.gutter, vertical = 8.dp).padding(bottom = LocalBottomClearance.current),
             verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
@@ -65,7 +67,8 @@ internal fun SettingsChoice(title: String, icon: ImageVector, color: SettingsIco
     SettingsRow(title, icon, color, Modifier.clickable(enabled = enabled, role = Role.Button) { expanded = true }) {
         Box(Modifier.heightIn(min = CloudSpacing.touch), contentAlignment = Alignment.CenterEnd) {
             SettingsValue(value, dropdown = true)
-            CompactChoiceMenu(choices, selected, expanded && enabled, { expanded = false }, onSelect = onSelect)
+            CompactChoiceMenu(choices, selected, expanded && enabled, { expanded = false },
+                selectedContentColor = MaterialTheme.colorScheme.primary, onSelect = onSelect)
         }
     }
 }
@@ -119,10 +122,13 @@ private fun SettingsRow(title: String, icon: ImageVector, color: SettingsIconCol
 @Composable
 private fun SettingsValue(value: String?, dropdown: Boolean) {
     val tint = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (dropdown) 0.dp else 3.dp)) {
         if (value != null) Text(value, Modifier.widthIn(max = 112.dp), color = tint,
             maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-        val arrow = if (dropdown) Icons.Outlined.KeyboardArrowDown else Icons.AutoMirrored.Outlined.KeyboardArrowRight
-        Icon(arrow, null, Modifier.size(16.dp), tint = tint.copy(alpha = 0.68f))
+        if (dropdown) CloudSymbolIcon(MiuixIcons.Symbol.CallOutMenu, null, Modifier.size(16.dp),
+            tint.copy(alpha = 0.68f), weight = 250f, iconSize = 24.dp)
+        else CloudSymbolIcon(MiuixIcons.Symbol.ChevronForward, null, Modifier.size(16.dp),
+            tint.copy(alpha = 0.68f), weight = 330f, iconSize = 16.dp)
     }
 }

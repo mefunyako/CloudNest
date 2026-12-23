@@ -5,19 +5,24 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -47,15 +52,34 @@ internal class ListSelection<T> {
 internal fun ListSelectionControl(selected: Boolean, selecting: Boolean, label: String, enabled: Boolean = true,
     onSelect: () -> Unit,
 ) {
-    val icon = if (selected) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked
-    val colors = MaterialTheme.colorScheme
-    val tint = if (selected) colors.primary else colors.outline
     if (selecting) {
         Box(Modifier.size(CloudSpacing.touch), contentAlignment = Alignment.Center) {
-            Icon(icon, null, Modifier.size(21.dp), tint = tint)
+            FileSelectionMark(selected, Modifier)
         }
     } else IconButton(onClick = onSelect, enabled = enabled, modifier = Modifier.size(CloudSpacing.touch)) {
-        Icon(icon, label, Modifier.size(21.dp), tint = if (enabled) tint else tint.copy(alpha = 0.38f))
+        FileSelectionMark(selected, Modifier.alpha(if (enabled) 1f else 0.38f))
+    }
+}
+
+@Composable
+internal fun FileSelectionMark(selected: Boolean, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val mark = Modifier.size(14.dp)
+    Box(modifier, contentAlignment = Alignment.Center) {
+        if (selected) {
+            val fill = if (colors.usesDarkSurfaces) colors.inversePrimary else colors.primary
+            Box(mark.background(fill, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Check, null, Modifier.size(12.dp), tint = Color.White)
+            }
+        } else {
+            val edge = remember(colors.outline) {
+                Brush.radialGradient(
+                    0.72f to colors.outline.copy(alpha = 0.30f),
+                    1f to colors.outline.copy(alpha = 0.13f),
+                )
+            }
+            Box(mark.border(2.dp, edge, CircleShape))
+        }
     }
 }
 

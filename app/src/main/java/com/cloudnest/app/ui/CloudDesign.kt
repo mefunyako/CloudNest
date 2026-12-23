@@ -60,6 +60,11 @@ import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator as MiuixLinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults as MiuixProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Surface as MiuixSurface
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.AppSettings
+import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
+import top.yukonga.miuix.kmp.symbol.Symbol
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.theme.Colors as MiuixColors
 import top.yukonga.miuix.kmp.theme.LocalContentColor as MiuixLocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -176,7 +181,11 @@ internal fun LoadingSpinner(modifier: Modifier = Modifier) {
     )
 }
 
-private val navigationIcons = listOf(Icons.Outlined.FolderOpen, Icons.Outlined.SwapVert, Icons.Outlined.Settings)
+private val navigationSymbolIcons = mapOf(
+    0 to MiuixIcons.Symbol.HomeScreen,
+    2 to MiuixIcons.Symbol.AppSettings,
+)
+private val navigationVectorIcons = mapOf(1 to Icons.Outlined.SwapVert)
 
 @Composable
 internal fun PillNavigation(selected: Int, labelsVisible: Boolean, liquid: Boolean, backdrop: GraphicsLayer?,
@@ -191,7 +200,7 @@ internal fun PillNavigation(selected: Int, labelsVisible: Boolean, liquid: Boole
             val labels = listOf(stringResource(R.string.nav_home), stringResource(R.string.nav_transfers),
                 stringResource(R.string.nav_settings))
             PillTabStrip(labels, selected, navigate, enabled, compact = false, vertical = false,
-                icons = navigationIcons, labelsVisible = labelsVisible)
+                vectorIcons = navigationVectorIcons, symbolIcons = navigationSymbolIcons, labelsVisible = labelsVisible)
         }
     }
 }
@@ -212,15 +221,16 @@ internal fun PillTabs(
 
 @Composable
 private fun PillTabStrip(labels: List<String>, selected: Int, onSelect: (Int) -> Unit,
-    enabled: Boolean, compact: Boolean, vertical: Boolean, icons: List<ImageVector>? = null,
+    enabled: Boolean, compact: Boolean, vertical: Boolean, vectorIcons: Map<Int, ImageVector>? = null,
+    symbolIcons: Map<Int, VariableSymbol> = emptyMap(),
     labelsVisible: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     val spacing = 4.dp
-    val position = if (icons != null) rememberFilterIndicatorPosition(selected, labels.size)
+    val position = if (vectorIcons != null || symbolIcons.isNotEmpty()) rememberFilterIndicatorPosition(selected, labels.size)
         else animateFloatAsState(selected.toFloat(), CloudMotion.tween(CloudMotion.navigation), label = "pill indicator")
     val option: @Composable (Int, Modifier) -> Unit = { index, itemModifier ->
-        PillOption(labels[index], icons?.get(index), index == selected, { onSelect(index) },
+        PillOption(labels[index], vectorIcons?.get(index), symbolIcons[index], index == selected, { onSelect(index) },
             itemModifier, enabled, compact, vertical, labelsVisible)
     }
     Box(Modifier.fillMaxWidth().padding(5.dp)) {
@@ -233,7 +243,8 @@ private fun PillTabStrip(labels: List<String>, selected: Int, onSelect: (Int) ->
                 Box(indicator.offset {
                     val offset = ((segment + spacing).toPx() * position.value.coerceIn(0f, labels.lastIndex.toFloat())).roundToInt()
                     if (vertical) IntOffset(0, offset) else IntOffset(offset, 0)
-                }.background(colors.secondaryContainer.copy(alpha = if (icons == null) 1f else 0.86f), CircleShape))
+                }.background(colors.secondaryContainer.copy(
+                    alpha = if (vectorIcons == null && symbolIcons.isEmpty()) 1f else 0.86f), CircleShape))
             }
         }
         if (vertical) {
@@ -251,31 +262,50 @@ private fun PillTabStrip(labels: List<String>, selected: Int, onSelect: (Int) ->
 }
 
 @Composable
-private fun PillOption(label: String, icon: ImageVector?, selected: Boolean, select: () -> Unit, modifier: Modifier,
+private fun PillOption(label: String, icon: ImageVector?, symbol: VariableSymbol?, selected: Boolean,
+    select: () -> Unit, modifier: Modifier,
     enabled: Boolean, compact: Boolean, vertical: Boolean, labelsVisible: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
-    val unselected = if (icon != null && colors.surface.luminance() >= 0.5f) colors.onSurface else colors.onSurfaceVariant
+    val hasIcon = icon != null || symbol != null
+    val unselected = if (hasIcon && colors.surface.luminance() >= 0.5f) colors.onSurface else colors.onSurfaceVariant
     val tone by animateColorAsState(if (selected) colors.primary else unselected,
-        CloudMotion.tween(if (icon != null) CloudMotion.control else CloudMotion.navigation), label = "pill foreground")
+        CloudMotion.tween(if (hasIcon) CloudMotion.control else CloudMotion.navigation), label = "pill foreground")
     val minHeight = when {
-        icon != null && labelsVisible -> 52.dp
-        icon != null -> CloudSpacing.touch
+        hasIcon && labelsVisible -> 52.dp
+        hasIcon -> CloudSpacing.touch
         compact -> 40.dp
         else -> CloudSpacing.touch
     }
     Column(modifier.heightIn(min = minHeight).clip(CircleShape)
         .selectable(selected, enabled = enabled, role = if (vertical) Role.RadioButton else Role.Tab, onClick = select)
-        .padding(horizontal = if (vertical) 14.dp else 3.dp, vertical = if (icon == null) 6.dp else 4.dp),
+        .padding(horizontal = if (vertical) 14.dp else 3.dp, vertical = if (!hasIcon) 6.dp else 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        if (icon != null) Icon(icon, if (labelsVisible) null else label, Modifier.size(if (labelsVisible) 21.dp else 24.dp),
-            tint = tone.copy(alpha = if (enabled) 1f else 0.55f))
+        if (symbol != null) CloudSymbolIcon(symbol, if (labelsVisible) null else label,
+            Modifier.size(if (labelsVisible) 21.dp else 24.dp), tone.copy(alpha = if (enabled) 1f else 0.55f))
+        else if (icon != null) Icon(icon, if (labelsVisible) null else label,
+            Modifier.size(if (labelsVisible) 21.dp else 24.dp), tint = tone.copy(alpha = if (enabled) 1f else 0.55f))
         if (labelsVisible) Text(label, color = tone.copy(alpha = if (enabled) 1f else 0.55f),
-            style = if (compact || icon != null) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
-            fontWeight = if (icon != null) {
+            style = if (compact || hasIcon) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+            fontWeight = if (hasIcon) {
                 if (selected) FontWeight.SemiBold else FontWeight.Medium
             } else null,
             textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+internal fun CloudSymbolIcon(symbol: VariableSymbol, contentDescription: String?, modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.neutralContentColor,
+    weight: Float = 330f,
+    iconSize: Dp? = null,
+) {
+    if (iconSize == null) {
+        Symbol(symbol, contentDescription, modifier, weight = weight, tint = tint)
+    } else {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Symbol(symbol, contentDescription, Modifier.requiredSize(iconSize), weight = weight, tint = tint)
+        }
     }
 }
 
@@ -449,6 +479,24 @@ internal fun CloudProgress(value: Float, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun HeaderActionIcon(icon: ImageVector, label: String, onClick: () -> Unit, enabled: Boolean = true) {
+    HeaderActionButton(label, onClick, enabled) { tint ->
+        Icon(icon, label, Modifier.size(20.dp), tint = tint)
+    }
+}
+
+@Composable
+internal fun HeaderSymbolActionIcon(symbol: VariableSymbol, label: String, onClick: () -> Unit,
+    enabled: Boolean = true,
+) {
+    HeaderActionButton(label, onClick, enabled) { tint ->
+        CloudSymbolIcon(symbol, label, Modifier.size(20.dp), tint)
+    }
+}
+
+@Composable
+private fun HeaderActionButton(label: String, onClick: () -> Unit, enabled: Boolean,
+    icon: @Composable (Color) -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val background = if (colors.usesDarkSurfaces) Color.Black else Color.White
     val outline = if (colors.usesDarkSurfaces) Color.White.copy(alpha = 0.22f) else Color(0xFFE8E8E6)
@@ -458,7 +506,7 @@ internal fun HeaderActionIcon(icon: ImageVector, label: String, onClick: () -> U
         enabled = enabled) {
         Box(Modifier.size(36.dp).background(background, CircleShape).border(1.dp, border, CircleShape),
             contentAlignment = Alignment.Center) {
-            Icon(icon, label, Modifier.size(20.dp), tint = tint)
+            icon(tint)
         }
     }
 }

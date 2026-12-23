@@ -26,6 +26,8 @@ import com.cloudnest.app.CloudModel
 import com.cloudnest.app.data.ShareHistory
 import com.cloudnest.app.data.ShareLink
 import com.cloudnest.app.data.ShareRecord
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import com.cloudnest.app.data.ShareStatus
 import com.cloudnest.app.data.mergeShareRecords
 import com.cloudnest.app.errorMessage
@@ -143,7 +145,7 @@ internal fun MySharesScreen(model: CloudModel, selection: ListSelection<String>,
             Header(stringResource(R.string.my_shares), { if (selecting) selection.clear() else close() }, actions = {
                 HeaderActionIcon(Icons.Outlined.Refresh, stringResource(R.string.shares_refresh), { refresh++ },
                     enabled = !loading && !busy && !selecting)
-            })
+            }, backSymbol = MiuixIcons.Symbol.ChevronBackward)
             SelectionTitle(selecting, checked.size, allSelected, !busy && cancellable.isNotEmpty(), selection::clear) {
                 if (allSelected) selection.clear() else selection.ids = cancellableIds.toSet()
             }

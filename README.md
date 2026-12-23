@@ -42,6 +42,12 @@
 
 正式版使用 R8 和资源裁剪，签名配置位于项目根目录的 `cloudnest.release.properties`，包含 `storeFile`、`storePassword`、`keyAlias` 和 `keyPassword`。使用同一签名构建后续版本，运行 `./gradlew :app:assembleRelease` 生成 `app/build/outputs/apk/release/CloudNest-<版本名>-release.apk`。
 
-## 接口来源
+## 致谢
 
-- 百度网盘 Cookie 接口兼容参考。 [BaiduPCS-Go](https://github.com/qjfoidnh/BaiduPCS-Go) · [BaiduPCS-Rust](https://github.com/komorebiCarry/BaiduPCS-Rust) · [AList 百度分享驱动](https://github.com/AlistGo/alist/tree/main/drivers/baidu_share)
+本项目参考并受到了以下优秀项目的启发：
+
+- [qjfoidnh/BaiduPCS-Go](https://github.com/qjfoidnh/BaiduPCS-Go) - 百度网盘命令行客户端，提供分享链接/秒传链接转存功能
+- [komorebiCarry/BaiduPCS-Rust](https://github.com/komorebiCarry/BaiduPCS-Rust) - 基于 Rust + Vue 3 的百度网盘客户端
+- [lhly/cloud-drive-renamer](https://github.com/lhly/cloud-drive-renamer) - 覆盖多家主流网盘的文件批量重命名工具
+
+感谢这些项目的开源贡献，为本项目的开发提供了重要参考。

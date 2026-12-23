@@ -1,8 +1,6 @@
 package com.cloudnest.app.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material3.*
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.*
@@ -14,6 +12,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cloudnest.app.R
 import com.cloudnest.app.CloudModel
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.CallOutMenu
 
 @Composable
 internal fun TransferLimitMenu(model: CloudModel, upload: Boolean, enabled: Boolean) {
@@ -35,7 +35,8 @@ internal fun TransferLimitMenu(model: CloudModel, upload: Boolean, enabled: Bool
                 withStyle(SpanStyle(color = colors.onSurfaceVariant)) { append(caption) }
                 withStyle(SpanStyle(color = colors.onSurface)) { append(limit.toString()) }
             }, style = MaterialTheme.typography.labelMedium)
-            Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.padding(start = 2.dp).size(14.dp), tint = colors.onSurfaceVariant)
+            CloudSymbolIcon(MiuixIcons.Symbol.CallOutMenu, null, Modifier.padding(start = 2.dp).size(14.dp),
+                colors.onSurfaceVariant, weight = 250f, iconSize = 16.dp)
         }
         CompactChoiceMenu(counts.map { stringResource(R.string.limit_count, it) }, counts.indexOf(limit),
             expanded && active && enabled, { expanded = false },

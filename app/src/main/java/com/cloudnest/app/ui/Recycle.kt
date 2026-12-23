@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.dp
 import com.cloudnest.app.R
 import com.cloudnest.app.CloudModel
 import com.cloudnest.app.data.DriveFile
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import com.cloudnest.app.data.DriveSession
 import com.cloudnest.app.errorMessage
 import kotlinx.coroutines.CancellationException
@@ -111,7 +113,7 @@ internal fun RecycleScreen(model: CloudModel, account: DriveSession, selection: 
             Header(stringResource(R.string.recycle_bin), { if (selecting) selection.clear() else close() }, actions = {
                 HeaderActionIcon(Icons.Outlined.Refresh, stringResource(R.string.recycle_refresh), { scope.launch { load(reset = true) } },
                     enabled = !loading && !busy && !selecting)
-            })
+            }, backSymbol = MiuixIcons.Symbol.ChevronBackward)
             SelectionTitle(selecting, selection.ids.size, allSelected, !loading && !busy, selection::clear) {
                 if (allSelected) selection.clear() else selection.ids = ids.toSet()
             }

@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -287,14 +288,18 @@ private fun OfflineLayout(labelsVisible: Boolean, content: @Composable () -> Uni
 
 @Composable
 internal fun Header(title: String, back: (() -> Unit)? = null, subtitle: String? = null,
-    actions: @Composable RowScope.() -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = {}, backSymbol: VariableSymbol? = null,
 ) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 62.dp)
             .padding(start = if (back == null) CloudSpacing.gutter else 6.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        back?.let { HeaderActionIcon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), it) }
+        back?.let {
+            val label = stringResource(R.string.back)
+            if (backSymbol == null) HeaderActionIcon(Icons.AutoMirrored.Filled.ArrowBack, label, it)
+            else HeaderSymbolActionIcon(backSymbol, label, it)
+        }
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Text(title, Modifier.semantics { heading() }, color = MaterialTheme.colorScheme.neutralContentColor,
                 style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
