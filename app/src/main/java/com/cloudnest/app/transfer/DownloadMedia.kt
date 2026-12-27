@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
+import androidx.core.net.toUri
 import com.cloudnest.app.data.BaiduApi
 import com.cloudnest.app.data.DriveFile
 import com.cloudnest.app.data.DriveSession
@@ -68,7 +69,7 @@ internal class DownloadMedia(private val resolver: ContentResolver) {
     }
 
     fun delete(value: String): Boolean = runCatching {
-        val uri = Uri.parse(value)
+        val uri = value.toUri()
         require(uri.scheme == "content" && uri.authority == MediaStore.AUTHORITY)
         resolver.delete(uri, null, null) > 0 || pending(uri) == null
     }.getOrDefault(false)
@@ -115,7 +116,7 @@ internal class StoredDownload(
     }
 }
 
-internal fun downloadRecordUri(record: File): Uri? = if (record.isFile) Uri.parse(record.readText()) else null
+internal fun downloadRecordUri(record: File): Uri? = if (record.isFile) record.readText().toUri() else null
 
 internal fun writeDownloadRecord(file: File, value: String) {
     val directory = requireNotNull(file.parentFile)

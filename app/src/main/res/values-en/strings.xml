@@ -85,9 +85,6 @@
     <string name="network_wifi">Wi-Fi only</string>
     <string name="network_cellular_full">Allow mobile data for manual transfers</string>
     <string name="network_wifi_full">Wi-Fi only for manual transfers</string>
-    <string name="advanced_settings">Advanced</string>
-    <string name="cookie_instructions">Use the Cookie from the same Baidu account. Include BDUSS and STOKEN in this format: BDUSS=***;STOKEN=***.</string>
-    <string name="verify_and_save">Verify and save</string>
     <string name="refresh_account">Refresh account info</string>
     <string name="avatar">Profile picture</string>
     <string name="signed_out">Signed out</string>
@@ -184,7 +181,10 @@
     <string name="resume">Resume</string>
     <string name="pause">Pause</string>
     <string name="retry">Retry</string>
-    <string name="items_not_deleted">Could not delete %1$d item(s)</string>
+    <plurals name="items_not_deleted">
+        <item quantity="one">Could not delete %1$d item</item>
+        <item quantity="other">Could not delete %1$d items</item>
+    </plurals>
     <string name="cannot_open_download_location">This device cannot open the download folder</string>
     <string name="cannot_open_in_directory">Could not open the file. Check %1$s.</string>
     <string name="transfer_speed">%1$s/s</string>
@@ -240,8 +240,14 @@
     <string name="batch_rename_review_rule">Check rule %1$d</string>
     <string name="batch_rename_review_preview">Review invalid names or conflicts in Preview</string>
     <string name="batch_rename_no_changes">No items to rename</string>
-    <string name="batch_rename_change_count">%1$d of %2$d items will be renamed</string>
-    <string name="batch_rename_done">Renamed %1$d items</string>
+    <plurals name="batch_rename_change_count">
+        <item quantity="one">%1$d of %2$d item will be renamed</item>
+        <item quantity="other">%1$d of %2$d items will be renamed</item>
+    </plurals>
+    <plurals name="batch_rename_done">
+        <item quantity="one">Renamed %1$d item</item>
+        <item quantity="other">Renamed %1$d items</item>
+    </plurals>
     <string name="batch_rename_unchanged">Unchanged</string>
     <string name="batch_rename_search_required">Enter text or a pattern to find</string>
     <string name="batch_rename_invalid_pattern">Enter a valid regular expression</string>
@@ -273,7 +279,6 @@
     <string name="search_files">Search cloud files</string>
     <string name="search">Search</string>
     <string name="clear_search">Clear search</string>
-    <string name="close_search">Close search</string>
     <string name="file_name">Name</string>
     <string name="modified_time">Date modified</string>
     <string name="file_size">File size</string>
@@ -313,8 +318,14 @@
     <string name="recycle_deleted">Selected items permanently deleted</string>
     <string name="recycle_refresh">Refresh recycle bin</string>
     <string name="recycle_empty">Recycle bin is empty</string>
-    <string name="recycle_restore_title">Restore %1$d item(s)?</string>
-    <string name="recycle_delete_title">Permanently delete %1$d item(s)?</string>
+    <plurals name="recycle_restore_title">
+        <item quantity="one">Restore %1$d item?</item>
+        <item quantity="other">Restore %1$d items?</item>
+    </plurals>
+    <plurals name="recycle_delete_title">
+        <item quantity="one">Permanently delete %1$d item?</item>
+        <item quantity="other">Permanently delete %1$d items?</item>
+    </plurals>
     <string name="recycle_restore_message">Selected items will return to their original cloud folders.</string>
     <string name="recycle_delete_message">This permanently deletes the files and cannot be undone.</string>
     <string name="confirm_delete">Confirm deletion</string>
@@ -325,9 +336,15 @@
     <string name="shares_empty">No share history</string>
     <string name="share_expires_at">Expires %1$s</string>
     <string name="share_again">Share again</string>
-    <string name="shares_cancel_title">Stop %1$d share(s)?</string>
+    <plurals name="shares_cancel_title">
+        <item quantity="one">Stop %1$d share?</item>
+        <item quantity="other">Stop %1$d shares?</item>
+    </plurals>
     <string name="shares_cancel_message">Anyone with these links will lose access to the files.</string>
-    <string name="shares_canceled">Stopped %1$d share(s)</string>
+    <plurals name="shares_canceled">
+        <item quantity="one">Stopped %1$d share</item>
+        <item quantity="other">Stopped %1$d shares</item>
+    </plurals>
     <string name="share_one_day">1 day</string>
     <string name="share_one_week">7 days</string>
     <string name="share_forever">No expiry</string>

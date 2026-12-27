@@ -265,7 +265,7 @@ class PlayerActivity : ComponentActivity() {
                             val rangeStart = response.header("Content-Range")?.substringAfter("bytes ")?.substringBefore('-')?.toLongOrNull()
                             if (!response.isSuccessful || (response.code == 206 && rangeStart != position) ||
                                 (position != 0L && response.code != 206)) return@download ByteArray(0)
-                            val body = response.body ?: return@download ByteArray(0)
+                            val body = response.body
                             val input = body.byteStream()
                             val bytes = ByteArray(limit)
                             var total = 0
@@ -358,7 +358,11 @@ class PlayerActivity : ComponentActivity() {
 
     internal fun pictureInPicture(size: VideoSize, source: Rect?) {
         if (!canPip || audioOnly || size.width <= 0 || size.height <= 0) return
-        runCatching { enterPictureInPictureMode(pipParams(size, source, false)) }
+        try {
+            enterPictureInPictureMode(pipParams(size, source, false))
+        } catch (e: RuntimeException) {
+            Log.w("CloudNestPlayer", "Picture-in-picture is unavailable", e)
+        }
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {

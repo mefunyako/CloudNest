@@ -608,7 +608,7 @@ internal fun CloudSheet(close: () -> Unit, modifier: Modifier = Modifier, scroll
     maxHeight: Dp = Dp.Unspecified,
     header: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
     footer: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
-    content: @Composable ColumnScope.(dismiss: (afterClosed: () -> Unit) -> Boolean) -> Unit,
+    content: @Composable ColumnScope.(dismiss: (afterClosed: () -> Unit) -> Unit) -> Unit,
 ) {
     val state = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
@@ -617,8 +617,8 @@ internal fun CloudSheet(close: () -> Unit, modifier: Modifier = Modifier, scroll
     val scope = rememberCoroutineScope()
     val finish by rememberUpdatedState(close)
     var hiding by remember { mutableStateOf(false) }
-    val dismiss: (() -> Unit) -> Boolean = { afterClosed ->
-        if (hiding) false else {
+    val dismiss: (() -> Unit) -> Unit = { afterClosed ->
+        if (!hiding) {
             hiding = true
             scope.launch {
                 try {
@@ -631,7 +631,6 @@ internal fun CloudSheet(close: () -> Unit, modifier: Modifier = Modifier, scroll
                     hiding = false
                 }
             }
-            true
         }
     }
     val dismissSheet: () -> Unit = { dismiss {} }

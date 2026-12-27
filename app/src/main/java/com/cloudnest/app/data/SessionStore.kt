@@ -58,13 +58,13 @@ class SessionStore(context: Context) {
         }.getOrNull()
     }
 
-    private fun put(name: String, data: JSONObject, remove: String? = null) {
+    private fun put(name: String, data: JSONObject, vararg remove: String) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
         cipher.updateAAD(name.toByteArray())
         val encrypted = listOf(cipher.iv, cipher.doFinal(data.toString().toByteArray()))
             .joinToString(":") { Base64.encodeToString(it, Base64.NO_WRAP) }
         val editor = prefs.edit().putString(name, encrypted)
-        if (remove != null) editor.remove(remove)
+        remove.forEach { editor.remove(it) }
         check(editor.commit()) { "无法保存登录信息" }
     }
 
@@ -120,8 +120,7 @@ class SessionStore(context: Context) {
             }
             json
         }
-        put("accounts", JSONObject().put("entries", JSONArray(entries)), remove = "session")
-        check(prefs.edit().remove("authorization_config").commit()) { "无法清理旧的登录配置" }
+        put("accounts", JSONObject().put("entries", JSONArray(entries)), "session", "authorization_config")
     }
 
     @Synchronized
@@ -134,10 +133,7 @@ class SessionStore(context: Context) {
     internal fun addAccount(session: DriveSession, profile: DriveProfile, loginMethod: AccountLoginMethod): List<SavedAccount> {
         val accounts = readAccounts()
         val previous = accounts.firstOrNull { profile.id > 0 && it.profile?.id == profile.id }
-        val previousId = previous?.session?.id ?: savedEntries().firstOrNull {
-            profile.id > 0 && it.optJSONObject("profile")?.optLong("id") == profile.id
-        }?.getJSONObject("session")?.getString("id")
-        val updated = previousId?.let { session.copy(id = it) } ?: session
+        val updated = previous?.session?.id?.let { session.copy(id = it) } ?: session
         return (listOf(SavedAccount(updated, profile.retainingVipLevel(previous?.profile), loginMethod)) +
             accounts.filterNot { it.session.id == updated.id })
             .also(::writeAccounts)

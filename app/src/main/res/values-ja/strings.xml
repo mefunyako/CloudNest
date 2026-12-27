@@ -85,9 +85,6 @@
     <string name="network_wifi">Wi-Fi のみ</string>
     <string name="network_cellular_full">手動アップロードとダウンロードにモバイルデータを使用</string>
     <string name="network_wifi_full">手動アップロードとダウンロードは Wi-Fi のみ</string>
-    <string name="advanced_settings">詳細設定</string>
-    <string name="cookie_instructions">同じ百度アカウントの Cookie を使い、BDUSS と STOKEN を BDUSS=***;STOKEN=*** の形式で指定してください。</string>
-    <string name="verify_and_save">確認して保存</string>
     <string name="refresh_account">アカウント情報を更新</string>
     <string name="avatar">プロフィール画像</string>
     <string name="signed_out">未ログイン</string>
@@ -184,7 +181,9 @@
     <string name="resume">再開</string>
     <string name="pause">一時停止</string>
     <string name="retry">再試行</string>
-    <string name="items_not_deleted">%1$d 件を削除できませんでした</string>
+    <plurals name="items_not_deleted">
+        <item quantity="other">%1$d 件を削除できませんでした</item>
+    </plurals>
     <string name="cannot_open_download_location">この端末ではダウンロード先を開けません</string>
     <string name="cannot_open_in_directory">ファイルを開けません。%1$s を確認してください。</string>
     <string name="transfer_speed">%1$s/秒</string>
@@ -240,8 +239,12 @@
     <string name="batch_rename_review_rule">ルール %1$d を確認してください</string>
     <string name="batch_rename_review_preview">プレビューで無効な名前や重複を確認してください</string>
     <string name="batch_rename_no_changes">名前を変更できる項目がありません</string>
-    <string name="batch_rename_change_count">%2$d 件中 %1$d 件の名前を変更します</string>
-    <string name="batch_rename_done">%1$d 件の名前を変更しました</string>
+    <plurals name="batch_rename_change_count">
+        <item quantity="other">%2$d 件中 %1$d 件の名前を変更します</item>
+    </plurals>
+    <plurals name="batch_rename_done">
+        <item quantity="other">%1$d 件の名前を変更しました</item>
+    </plurals>
     <string name="batch_rename_unchanged">変更なし</string>
     <string name="batch_rename_search_required">検索する内容を入力してください</string>
     <string name="batch_rename_invalid_pattern">有効な正規表現を入力してください</string>
@@ -273,7 +276,6 @@
     <string name="search_files">クラウドのファイルを検索</string>
     <string name="search">検索</string>
     <string name="clear_search">検索欄を消去</string>
-    <string name="close_search">検索を閉じる</string>
     <string name="file_name">名前</string>
     <string name="modified_time">更新日時</string>
     <string name="file_size">ファイルサイズ</string>
@@ -313,8 +315,12 @@
     <string name="recycle_deleted">選択した項目を完全に削除しました</string>
     <string name="recycle_refresh">ゴミ箱を更新</string>
     <string name="recycle_empty">ゴミ箱は空です</string>
-    <string name="recycle_restore_title">%1$d 件を復元しますか？</string>
-    <string name="recycle_delete_title">%1$d 件を完全に削除しますか？</string>
+    <plurals name="recycle_restore_title">
+        <item quantity="other">%1$d 件を復元しますか？</item>
+    </plurals>
+    <plurals name="recycle_delete_title">
+        <item quantity="other">%1$d 件を完全に削除しますか？</item>
+    </plurals>
     <string name="recycle_restore_message">選択した項目は元のフォルダに戻ります。</string>
     <string name="recycle_delete_message">ファイルを完全に削除します。この操作は元に戻せません。</string>
     <string name="confirm_delete">削除する</string>
@@ -325,9 +331,13 @@
     <string name="shares_empty">共有履歴はありません</string>
     <string name="share_expires_at">有効期限：%1$s</string>
     <string name="share_again">もう一度共有</string>
-    <string name="shares_cancel_title">%1$d 件の共有を停止しますか？</string>
+    <plurals name="shares_cancel_title">
+        <item quantity="other">%1$d 件の共有を停止しますか？</item>
+    </plurals>
     <string name="shares_cancel_message">リンクを持っている人は、ファイルにアクセスできなくなります。</string>
-    <string name="shares_canceled">%1$d 件の共有を停止しました</string>
+    <plurals name="shares_canceled">
+        <item quantity="other">%1$d 件の共有を停止しました</item>
+    </plurals>
     <string name="share_one_day">1 日</string>
     <string name="share_one_week">7 日</string>
     <string name="share_forever">無期限</string>

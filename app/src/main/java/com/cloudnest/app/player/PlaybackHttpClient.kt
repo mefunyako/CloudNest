@@ -58,7 +58,7 @@ internal fun playbackHttpClient(upstream: OkHttpClient, original: HttpUrl, size:
             }
             if (alternative != null && faster == null) rejectedForOpen.set(alternative)
             val response = faster ?: chain.proceed(request)
-            val body = response.body ?: return@add response
+            val body = response.body
             val extent = response.mediaExtent(request, size, allowChunked = located != null) ?: return@add response
             if (faster == null && !prefetchEnabled.get()) return@add response
             val validator = RangeValidator.from(response)
@@ -91,7 +91,6 @@ private data class MediaExtent(val start: Long, val end: Long, val total: Long)
 
 private fun Response.mediaExtent(request: Request, size: Long, allowChunked: Boolean): MediaExtent? {
     if (header("Content-Encoding")?.equals("identity", ignoreCase = true) == false) return null
-    val body = body ?: return null
     val type = body.contentType()?.subtype
     if (type == "json" || type == "html" || type?.endsWith("+json") == true) return null
     val requested = request.header("Range")
@@ -111,7 +110,7 @@ private fun Response.mediaExtent(request: Request, size: Long, allowChunked: Boo
 
 private fun Response.confirmsRange(extent: MediaExtent): Boolean {
     val range = header("Content-Range")?.let(responseRange::matchEntire)?.groupValues ?: return false
-    val length = body?.contentLength() ?: return false
+    val length = body.contentLength()
     return code == 206 && range[1].toLongOrNull() == extent.start && range[2].toLongOrNull() == extent.end - 1 &&
         range[3].toLongOrNull() == extent.total && (length == -1L || length == extent.end - extent.start) &&
         header("Content-Encoding")?.equals("identity", ignoreCase = true) != false
@@ -265,12 +264,18 @@ private class PlaybackResponseSource(
                 response.close()
                 throw IOException("无法继续读取原文件")
             }
-            checkNotNull(response.body).source()
+            response.body.source()
         }
         return try {
             pending.await()
         } catch (failure: IOException) {
-            if (!pending.cancel(false)) runCatching { pending.getNow(null)?.close() }
+            if (!pending.cancel(false)) {
+                try {
+                    pending.getNow(null)?.close()
+                } catch (cleanup: Exception) {
+                    failure.addSuppressed(cleanup)
+                }
+            }
             call.cancel()
             throw failure
         }

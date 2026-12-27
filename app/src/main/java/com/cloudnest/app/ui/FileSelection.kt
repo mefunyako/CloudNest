@@ -27,13 +27,15 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.cloudnest.app.data.DriveFile
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-internal data class FileAction(val name: String, val files: List<DriveFile>)
+internal data class FileAction(val command: FileCommand, val files: List<DriveFile>)
 
 internal class ListSelection<T> {
     var ids by mutableStateOf(emptySet<T>())
@@ -56,7 +58,8 @@ internal fun ListSelectionControl(selected: Boolean, selecting: Boolean, label: 
         Box(Modifier.size(CloudSpacing.touch), contentAlignment = Alignment.Center) {
             FileSelectionMark(selected, Modifier)
         }
-    } else IconButton(onClick = onSelect, enabled = enabled, modifier = Modifier.size(CloudSpacing.touch)) {
+    } else IconButton(onClick = onSelect, enabled = enabled,
+        modifier = Modifier.size(CloudSpacing.touch).semantics { contentDescription = label }) {
         FileSelectionMark(selected, Modifier.alpha(if (enabled) 1f else 0.38f))
     }
 }

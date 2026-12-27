@@ -1,5 +1,6 @@
 package com.cloudnest.app.ui
 
+import androidx.compose.ui.res.pluralStringResource
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,7 +16,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -39,7 +39,6 @@ import java.util.Date
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MySharesScreen(model: CloudModel, selection: ListSelection<String>, share: (String) -> Unit, close: () -> Unit) {
-    val context = LocalContext.current
     val resources = LocalResources.current
     val locale = LocalConfiguration.current.locales[0]
     val dateFormatter = remember(locale) { DateFormat.getDateTimeInstance(DateFormat.DEFAULT, DateFormat.DEFAULT, locale) }
@@ -206,7 +205,7 @@ internal fun MySharesScreen(model: CloudModel, selection: ListSelection<String>,
     }
     if (!active) return
     if (selection.action == FileCommand.CancelShare && checked.isNotEmpty()) CloudDialog(onDismissRequest = { selection.action = null },
-        title = { Text(stringResource(R.string.shares_cancel_title, checked.size)) },
+        title = { Text(pluralStringResource(R.plurals.shares_cancel_title, checked.size, checked.size)) },
         text = { Text(stringResource(R.string.shares_cancel_message)) },
         confirmButton = {
             CloudButton(stringResource(R.string.cancel_share), {
@@ -214,7 +213,7 @@ internal fun MySharesScreen(model: CloudModel, selection: ListSelection<String>,
                 selection.action = null
                 changeShares {
                     model.cancelShares(account.id, chosen)
-                    model.showError(resources.getString(R.string.shares_canceled, chosen.size))
+                    model.showError(resources.getQuantityString(R.plurals.shares_canceled, chosen.size, chosen.size))
                 }
             }, danger = true)
         }, dismissButton = { TextButton(onClick = { selection.action = null }) { Text(stringResource(R.string.back)) } })

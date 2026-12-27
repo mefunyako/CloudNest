@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import androidx.core.content.edit
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -139,6 +140,6 @@ internal fun ComponentActivity.requestAppNotifications(launcher: ActivityResultL
         android.content.pm.PackageManager.PERMISSION_GRANTED) return
     val preferences = getSharedPreferences(MainActivity::class.java.simpleName, Context.MODE_PRIVATE)
     if (preferences.getBoolean("notifications_requested", false)) return
-    preferences.edit().putBoolean("notifications_requested", true).apply()
+    preferences.edit { putBoolean("notifications_requested", true) }
     launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
 }

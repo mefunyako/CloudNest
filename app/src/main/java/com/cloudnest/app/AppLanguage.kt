@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 import android.os.LocaleList
+import androidx.core.content.edit
 import androidx.annotation.StringRes
 
 internal enum class AppLanguage(val tag: String, @get:StringRes val label: Int) {
@@ -34,7 +35,7 @@ internal enum class AppLanguage(val tag: String, @get:StringRes val label: Int) 
             if (Build.VERSION.SDK_INT >= 33) {
                 activity.getSystemService(LocaleManager::class.java).applicationLocales = LocaleList.forLanguageTags(language.tag)
             } else {
-                activity.getSharedPreferences(preferences, Context.MODE_PRIVATE).edit().putString(key, language.tag).apply()
+                activity.getSharedPreferences(preferences, Context.MODE_PRIVATE).edit { putString(key, language.tag) }
                 activity.recreate()
             }
         }

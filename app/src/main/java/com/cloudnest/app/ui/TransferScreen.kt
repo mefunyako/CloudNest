@@ -3,7 +3,6 @@ package com.cloudnest.app.ui
 import android.content.Context
 import android.content.Intent
 import android.database.ContentObserver
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -11,6 +10,7 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.text.format.DateUtils
 import android.text.format.DateFormat
+import androidx.core.net.toUri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -84,14 +84,20 @@ internal class TransferSelection {
 
 private enum class TransferFilter(val label: Int) {
     All(R.string.transfer_all), Completed(R.string.transfer_completed),
-    Active(R.string.transfer_active), Failed(R.string.transfer_failed_filter);
+    Active(R.string.transfer_active), Failed(R.string.transfer_failed_filter)
+}
 
-    fun includes(item: TransferItem): Boolean = when (this) {
-        All -> true
-        Completed -> item.state == WorkInfo.State.SUCCEEDED
-        Active -> item.state?.isFinished != true
-        Failed -> item.state == WorkInfo.State.FAILED
+private class TransferGroup(val items: List<TransferItem>) {
+    private val byStatus = items.groupBy { item ->
+        when (item.state) {
+            WorkInfo.State.SUCCEEDED -> TransferFilter.Completed
+            WorkInfo.State.FAILED -> TransferFilter.Failed
+            else -> TransferFilter.Active
+        }
     }
+
+    operator fun get(filter: TransferFilter) =
+        if (filter == TransferFilter.All) items else byStatus[filter].orEmpty()
 }
 
 private val transferFilterOrder = listOf(TransferFilter.All, TransferFilter.Active, TransferFilter.Completed, TransferFilter.Failed)
@@ -106,18 +112,16 @@ internal fun TransferScreen(model: CloudModel, transfers: List<TransferItem>, se
     var uploadFilter by rememberSaveable { mutableIntStateOf(0) }
     val filters = TransferFilter.entries
     val active = LocalPageActive.current
-    val context = LocalContext.current
     val resources = LocalResources.current
     val selecting = selection.active
     val account = model.session?.id
-    val uploads = transfers.filter { it.spec.upload }
-    val downloads = transfers.filterNot { it.spec.upload }
-    val downloadQueue = downloads.filter(TransferFilter.Active::includes)
-    val uploadQueue = uploads.filter(TransferFilter.Active::includes)
-    val current = if (direction == 0) downloads.filter(filters[downloadFilter]::includes)
-        else uploads.filter(filters[uploadFilter]::includes)
-    val ids = current.map { it.spec.id }
-    val selected = ids.filter { it in selection.ids }
+    val (uploads, downloads) = remember(transfers) {
+        val (up, down) = transfers.partition { it.spec.upload }
+        TransferGroup(up) to TransferGroup(down)
+    }
+    val current = if (direction == 0) downloads[filters[downloadFilter]] else uploads[filters[uploadFilter]]
+    val ids = remember(current) { current.map { it.spec.id } }
+    val selected = if (selecting) ids.filterTo(linkedSetOf()) { it in selection.ids } else emptySet()
     val allSelected = ids.isNotEmpty() && selected.size == ids.size
     var pendingCancel by remember(account) { mutableStateOf<TransferItem?>(null) }
     var cancelling by remember(account) { mutableStateOf(false) }
@@ -149,19 +153,17 @@ internal fun TransferScreen(model: CloudModel, transfers: List<TransferItem>, se
         }
         SlidingPages(direction, Modifier.weight(1f).fillMaxWidth(), CloudMotion.section) { page ->
             val upload = page == 1
-            val items = if (upload) uploads else downloads
-            val queue = if (upload) uploadQueue else downloadQueue
+            val group = if (upload) uploads else downloads
             val index = if (upload) uploadFilter else downloadFilter
             val filter = filters[index]
-            val shown = items.filter(filter::includes)
             val swipe = if (selecting) Modifier else Modifier.swipeTabs(page, 2) { direction = it }
             Column(Modifier.fillMaxSize().then(swipe)) {
-                TransferFilterPills(items, filter, enabled = !selecting) { next ->
+                TransferFilterPills(group, filter, enabled = !selecting) { next ->
                     if (upload) uploadFilter = next.ordinal else downloadFilter = next.ordinal
                 }
-                TransferQueueToolbar(model, upload, queue, enabled = !selecting)
+                TransferQueueToolbar(model, upload, group[TransferFilter.Active], enabled = !selecting)
                 key(filter) {
-                    TransferList(model, filter, upload, shown, selection, !cancelling, { pendingCancel = it }, openDriveLocation,
+                    TransferList(model, filter, upload, group[filter], selection, !cancelling, { pendingCancel = it }, openDriveLocation,
                         Modifier.weight(1f))
                 }
             }
@@ -195,7 +197,7 @@ internal fun TransferScreen(model: CloudModel, transfers: List<TransferItem>, se
         var removeLocal by remember { mutableStateOf(false) }
         val close = { selection.confirmDelete = false }
         fun delete() {
-            val targets = selected.toSet()
+            val targets = selected
             val deleteLocal = removeLocal
             if (targets.isEmpty() || selection.deleting) return
             close()
@@ -204,7 +206,7 @@ internal fun TransferScreen(model: CloudModel, transfers: List<TransferItem>, se
                 try {
                     val failures = model.transfers.deleteTasks(account, targets, deleteLocal)
                     if (failures == 0) selection.clear()
-                    else model.showError(resources.getString(R.string.items_not_deleted, failures))
+                    else model.showError(resources.getQuantityString(R.plurals.items_not_deleted, failures, failures))
                 } finally {
                     selection.deleting = false
                 }
@@ -217,7 +219,7 @@ internal fun TransferScreen(model: CloudModel, transfers: List<TransferItem>, se
                     .toggleable(removeLocal, role = Role.Checkbox, onValueChange = { removeLocal = it })
                     .heightIn(min = CloudSpacing.touch), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Checkbox(removeLocal, onCheckedChange = null)
-                    val hasFolderUpload = direction == 1 && uploads.any { it.spec.id in selected && it.spec.folder }
+                    val hasFolderUpload = direction == 1 && uploads.items.any { it.spec.id in selected && it.spec.folder }
                     Text(if (hasFolderUpload) stringResource(R.string.delete_local_folders) else stringResource(R.string.delete_local_files))
                 }
             },
@@ -230,12 +232,12 @@ internal fun TransferScreen(model: CloudModel, transfers: List<TransferItem>, se
 }
 
 @Composable
-private fun TransferFilterPills(items: List<TransferItem>, selected: TransferFilter, enabled: Boolean,
+private fun TransferFilterPills(group: TransferGroup, selected: TransferFilter, enabled: Boolean,
     onSelect: (TransferFilter) -> Unit,
 ) {
     val labels = transferFilterOrder.map { filter ->
         val label = stringResource(filter.label)
-        if (filter == TransferFilter.All) label else "$label ${items.count(filter::includes)}"
+        if (filter == TransferFilter.All) label else "$label ${group[filter].size}"
     }
     SegmentedFilters(labels, transferFilterOrder.indexOf(selected), enabled) { onSelect(transferFilterOrder[it]) }
 }
@@ -276,7 +278,7 @@ private fun TransferList(model: CloudModel, filter: TransferFilter, upload: Bool
     val active = LocalPageActive.current
     val context = LocalContext.current
     val resources = LocalResources.current
-    val uris = remember(items) { items.mapNotNull(TransferItem::local).toSet() }
+    val uris = remember(items) { if (upload) emptySet() else items.mapNotNullTo(hashSetOf(), TransferItem::local) }
     val observeDownloads = !upload && active && uris.isNotEmpty()
     var revision by remember { mutableIntStateOf(0) }
     var localDownloads by remember { mutableStateOf(emptyMap<String, LocalDownload>()) }
@@ -294,7 +296,7 @@ private fun TransferList(model: CloudModel, filter: TransferFilter, upload: Bool
         if (observeDownloads) localDownloads = model.transfers.localDownloads(uris)
     }
 
-    val ids = items.map { it.spec.id }
+    val ids = remember(items) { items.map { it.spec.id } }
     val state = rememberLazyListState()
     val listModifier = modifier.fillMaxSize().selectionDrag(state, ids, active && !selection.active, selection::select)
     LazyColumn(listModifier, state,
@@ -333,7 +335,7 @@ private fun TransferList(model: CloudModel, filter: TransferFilter, upload: Bool
                                 model.showError(resources.getString(R.string.cannot_open_download_location))
                             }
                         } else item.local?.let {
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, it.toUri())
                                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
                                 .onFailure {
                                     revision++
@@ -379,7 +381,7 @@ private fun TransferCard(item: TransferItem, date: LocalDate?, directory: String
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val colors = MaterialTheme.colorScheme
-    val active = TransferFilter.Active.includes(item)
+    val active = item.state?.isFinished != true
     val upload = item.spec.upload
     val failed = item.state == WorkInfo.State.FAILED
     val completed = item.state == WorkInfo.State.SUCCEEDED

@@ -6,9 +6,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -100,6 +98,14 @@ private fun JSONObject.checked(): JSONObject {
 }
 
 private fun JSONObject.payload() = optJSONObject("data") ?: this
+
+private fun JSONObject.hasMore(fallback: Boolean): Boolean =
+    if (has("has_more")) optBoolean("has_more") || optInt("has_more") == 1 else fallback
+
+// Search may return the entire result set. Parse paths and thumbnail URLs off the main thread.
+private suspend fun JSONObject.driveFiles(): List<DriveFile> = withContext(Dispatchers.Default) {
+    jsonObjects(optJSONArray("list")).map(DriveFile::from)
+}
 
 internal suspend fun enrichFileMetadata(files: List<DriveFile>, fetch: suspend () -> List<JSONObject>): List<DriveFile> {
     fun key(file: DriveFile) = file.path.takeIf(String::isNotBlank)
@@ -232,7 +238,7 @@ class BaiduApi private constructor(private val store: SessionStore, private val 
         body?.let { request.post(it) }
         client.newCall(request.build()).await().use { response ->
             val result = try {
-                JSONObject(response.body?.string().orEmpty())
+                JSONObject(response.body.string())
             } catch (_: org.json.JSONException) {
                 throw DriveError(response.code.toString(), "百度网盘返回了无法识别的响应（HTTP ${response.code}）")
             }
@@ -327,27 +333,23 @@ class BaiduApi private constructor(private val store: SessionStore, private val 
             json(pan.endpoint("/api/list", *common, "clienttype" to "0", *pageArgs),
                 cookie = session.cookie, userAgent = NETDISK_AGENT)
         }
-        val files = jsonObjects(data.optJSONArray("list")).map(DriveFile::from)
+        val files = data.driveFiles()
         val visible = if (folders) files.filter(DriveFile::directory) else files
         return DrivePage(visible, files.size >= PAGE_SIZE)
     }
 
     suspend fun search(session: DriveSession, query: String): DrivePage {
         val data = pcsApi(session.cookie, "file", "search", "path" to "/", "wd" to query, "re" to "1")
-        return DrivePage(jsonObjects(data.optJSONArray("list")).map(DriveFile::from), false)
+        return DrivePage(data.driveFiles(), false)
     }
 
     suspend fun mkdir(session: DriveSession, path: String) {
         pcsApi(session.cookie, "file", "mkdir", "path" to path, body = ByteArray(0).toRequestBody())
     }
 
-    suspend fun manage(session: DriveSession, operation: String, files: List<DriveFile>, target: String = "", name: String = "") {
-        require(operation in setOf("rename", "delete", "move", "copy") && files.isNotEmpty())
-        if (operation == "rename") {
-            rename(session, listOf(files.single() to name))
-            return
-        }
-        if (operation in setOf("copy", "move")) {
+    suspend fun manage(session: DriveSession, operation: String, files: List<DriveFile>, target: String = "") {
+        require(operation in setOf("delete", "move", "copy") && files.isNotEmpty())
+        if (operation != "delete") {
             require(files.none { it.directory && (target == it.path || target.startsWith(it.path.trimEnd('/') + "/")) }) {
                 "请选择源文件夹以外的位置"
             }
@@ -668,7 +670,7 @@ class BaiduApi private constructor(private val store: SessionStore, private val 
             cookie = session.cookie, referer = "https://pan.baidu.com/disk/main").payload()
         val raw = jsonObjects(reply.optJSONArray("list"))
         val now = System.currentTimeMillis()
-        val more = if (reply.has("has_more")) reply.optBoolean("has_more") || reply.optInt("has_more") == 1 else raw.isNotEmpty()
+        val more = reply.hasMore(raw.isNotEmpty())
         return ShareRecordPage(raw.mapNotNull { ShareRecord.remote(it, now) }, more)
     }
 
@@ -678,12 +680,12 @@ class BaiduApi private constructor(private val store: SessionStore, private val 
             cookie = session.cookie, referer = "https://pan.baidu.com/disk/main")
     }
 
-    internal suspend fun recycleList(session: DriveSession, page: Int): RecyclePage {
+    internal suspend fun recycleList(session: DriveSession, page: Int): DrivePage = withContext(Dispatchers.Default) {
         val reply = web(session, "/api/recycle/list", "num" to PAGE_SIZE.toString(), "page" to page.toString()).payload()
         val raw = jsonObjects(reply.optJSONArray("list"))
-        val more = if (reply.has("has_more")) reply.optBoolean("has_more") || reply.optInt("has_more") == 1 else raw.size >= PAGE_SIZE
+        val more = reply.hasMore(raw.size >= PAGE_SIZE)
         val entries = raw.map { DriveFile.from(it).copy(bytes = it.optLong("size", -1)) }.filter { it.id > 0 }
-        return RecyclePage(entries, more)
+        DrivePage(entries, more)
     }
 
     internal suspend fun restoreRecycled(session: DriveSession, ids: List<Long>) {
@@ -721,7 +723,7 @@ class BaiduApi private constructor(private val store: SessionStore, private val 
                 if (file.path.startsWith('/') && remaining.remove(file.id)) located[file.id] = file.path
             }
         }
-        val hints = (requested.filter { it.id in remaining }.map(ShareSource::path) + record.sourceHint)
+        val hints = (requested.map(ShareSource::path) + record.sourceHint)
             .filter { it.startsWith('/') && it != "/" }.distinct()
         for (dir in hints.map(::parentPath).distinct()) {
             if (remaining.isEmpty()) break
@@ -784,8 +786,8 @@ class BaiduApi private constructor(private val store: SessionStore, private val 
             if (e.code == "2") throw DriveError(e.code, "百度未接受分享列表请求，请检查链接后重试（2）")
             throw e
         }
-        val files = jsonObjects(data.optJSONArray("list")).map(DriveFile::from)
-        val more = if (data.has("has_more")) data.optBoolean("has_more") || data.optInt("has_more") == 1 else files.size >= PAGE_SIZE
+        val files = data.driveFiles()
+        val more = data.hasMore(files.size >= PAGE_SIZE)
         return SharedFolder(files, more, readWebShareAccess(data, token, verified, access))
     }
 

@@ -85,10 +85,7 @@
     <string name="network_wifi">仅 Wi-Fi</string>
     <string name="network_cellular_full">允许使用流量手动上传/下载</string>
     <string name="network_wifi_full">仅WiFi环境手动上传/下载</string>
-    <string name="advanced_settings">高级设置</string>
     <string name="cookie" translatable="false">Cookie</string>
-    <string name="cookie_instructions">请使用同一百度账号的 Cookie，包含 BDUSS 和 STOKEN，格式为 BDUSS=***;STOKEN=***。</string>
-    <string name="verify_and_save">验证并保存</string>
     <string name="refresh_account">刷新账号信息</string>
     <string name="avatar">头像</string>
     <string name="signed_out">未登录</string>
@@ -185,7 +182,9 @@
     <string name="resume">继续</string>
     <string name="pause">暂停</string>
     <string name="retry">重试</string>
-    <string name="items_not_deleted">有 %1$d 项未能删除</string>
+    <plurals name="items_not_deleted">
+        <item quantity="other">有 %1$d 项未能删除</item>
+    </plurals>
     <string name="cannot_open_download_location">此设备无法打开下载位置</string>
     <string name="cannot_open_in_directory">无法打开文件，请在 %1$s 中检查</string>
     <string name="transfer_speed">%1$s/秒</string>
@@ -241,8 +240,12 @@
     <string name="batch_rename_review_rule">请检查第 %1$d 条规则</string>
     <string name="batch_rename_review_preview">请在预览中检查无效名称或冲突</string>
     <string name="batch_rename_no_changes">没有可重命名的项目</string>
-    <string name="batch_rename_change_count">将重命名 %1$d 项，共 %2$d 项</string>
-    <string name="batch_rename_done">已重命名 %1$d 项</string>
+    <plurals name="batch_rename_change_count">
+        <item quantity="other">将重命名 %1$d 项，共 %2$d 项</item>
+    </plurals>
+    <plurals name="batch_rename_done">
+        <item quantity="other">已重命名 %1$d 项</item>
+    </plurals>
     <string name="batch_rename_unchanged">名称无变化</string>
     <string name="batch_rename_search_required">请输入要查找的内容</string>
     <string name="batch_rename_invalid_pattern">请输入有效的正则表达式</string>
@@ -274,7 +277,6 @@
     <string name="search_files">搜索网盘文件</string>
     <string name="search">搜索</string>
     <string name="clear_search">清空搜索框</string>
-    <string name="close_search">关闭搜索</string>
     <string name="file_name">名称</string>
     <string name="modified_time">修改时间</string>
     <string name="file_size">文件大小</string>
@@ -314,8 +316,12 @@
     <string name="recycle_deleted">已永久删除所选项目</string>
     <string name="recycle_refresh">刷新回收站</string>
     <string name="recycle_empty">回收站为空</string>
-    <string name="recycle_restore_title">恢复 %1$d 项？</string>
-    <string name="recycle_delete_title">永久删除 %1$d 项？</string>
+    <plurals name="recycle_restore_title">
+        <item quantity="other">恢复 %1$d 项？</item>
+    </plurals>
+    <plurals name="recycle_delete_title">
+        <item quantity="other">永久删除 %1$d 项？</item>
+    </plurals>
     <string name="recycle_restore_message">所选项目将恢复到原来的网盘目录。</string>
     <string name="recycle_delete_message">这项操作会永久删除文件，无法撤销。</string>
     <string name="confirm_delete">确认删除</string>
@@ -326,9 +332,13 @@
     <string name="shares_empty">暂无分享记录</string>
     <string name="share_expires_at">有效期至 %1$s</string>
     <string name="share_again">再次分享</string>
-    <string name="shares_cancel_title">取消 %1$d 项分享？</string>
+    <plurals name="shares_cancel_title">
+        <item quantity="other">取消 %1$d 项分享？</item>
+    </plurals>
     <string name="shares_cancel_message">取消后，持有链接的人将无法通过这些链接访问文件。</string>
-    <string name="shares_canceled">已取消 %1$d 项分享</string>
+    <plurals name="shares_canceled">
+        <item quantity="other">已取消 %1$d 项分享</item>
+    </plurals>
     <string name="share_one_day">1 天</string>
     <string name="share_one_week">7 天</string>
     <string name="share_forever">永久</string>

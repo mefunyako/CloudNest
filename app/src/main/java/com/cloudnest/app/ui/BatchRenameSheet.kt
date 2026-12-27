@@ -1,5 +1,6 @@
 package com.cloudnest.app.ui
 
+import androidx.compose.ui.res.pluralStringResource
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -103,7 +104,7 @@ internal fun BatchRenameSheet(files: List<DriveFile>, knownFiles: List<DriveFile
         preview.ruleError != null -> stringResource(R.string.batch_rename_review_rule, preview.ruleError.index + 1)
         preview.entries.any(RenamePreviewEntry::blocked) -> stringResource(R.string.batch_rename_review_preview)
         preview.changes.isEmpty() -> stringResource(R.string.batch_rename_no_changes)
-        else -> stringResource(R.string.batch_rename_change_count, preview.changes.size, files.size)
+        else -> pluralStringResource(R.plurals.batch_rename_change_count, files.size, preview.changes.size, files.size)
     }
     fun move(index: Int, to: Int) {
         rules = rules.toMutableList().apply { add(to, removeAt(index)) }

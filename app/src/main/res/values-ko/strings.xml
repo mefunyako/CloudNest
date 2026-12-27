@@ -85,9 +85,6 @@
     <string name="network_wifi">Wi-Fi 전용</string>
     <string name="network_cellular_full">수동 업로드 및 다운로드에 모바일 데이터 허용</string>
     <string name="network_wifi_full">Wi-Fi에서만 수동 업로드 및 다운로드</string>
-    <string name="advanced_settings">고급 설정</string>
-    <string name="cookie_instructions">같은 Baidu 계정의 Cookie를 사용하세요. BDUSS와 STOKEN을 BDUSS=***;STOKEN=*** 형식으로 입력하세요.</string>
-    <string name="verify_and_save">확인 후 저장</string>
     <string name="refresh_account">계정 정보 새로고침</string>
     <string name="avatar">프로필 사진</string>
     <string name="signed_out">로그아웃 상태</string>
@@ -184,7 +181,9 @@
     <string name="resume">재개</string>
     <string name="pause">일시중지</string>
     <string name="retry">다시 시도</string>
-    <string name="items_not_deleted">%1$d개 항목을 삭제하지 못함</string>
+    <plurals name="items_not_deleted">
+        <item quantity="other">%1$d개 항목을 삭제하지 못함</item>
+    </plurals>
     <string name="cannot_open_download_location">이 기기에서 다운로드 폴더를 열 수 없음</string>
     <string name="cannot_open_in_directory">파일을 열 수 없음. %1$s에서 확인하세요.</string>
     <string name="transfer_speed">%1$s/초</string>
@@ -240,8 +239,12 @@
     <string name="batch_rename_review_rule">규칙 %1$d 확인</string>
     <string name="batch_rename_review_preview">미리보기에서 잘못된 이름이나 충돌을 확인하세요</string>
     <string name="batch_rename_no_changes">이름을 바꿀 항목이 없습니다</string>
-    <string name="batch_rename_change_count">%2$d개 중 %1$d개의 이름을 바꿉니다</string>
-    <string name="batch_rename_done">%1$d개의 이름을 바꿨습니다</string>
+    <plurals name="batch_rename_change_count">
+        <item quantity="other">%2$d개 중 %1$d개의 이름을 바꿉니다</item>
+    </plurals>
+    <plurals name="batch_rename_done">
+        <item quantity="other">%1$d개의 이름을 바꿨습니다</item>
+    </plurals>
     <string name="batch_rename_unchanged">변경 없음</string>
     <string name="batch_rename_search_required">찾을 내용이나 패턴을 입력하세요</string>
     <string name="batch_rename_invalid_pattern">올바른 정규식을 입력하세요</string>
@@ -273,7 +276,6 @@
     <string name="search_files">클라우드 파일 검색</string>
     <string name="search">검색</string>
     <string name="clear_search">검색어 지우기</string>
-    <string name="close_search">검색 닫기</string>
     <string name="file_name">이름</string>
     <string name="modified_time">수정 날짜</string>
     <string name="file_size">파일 크기</string>
@@ -313,8 +315,12 @@
     <string name="recycle_deleted">선택한 항목을 영구 삭제했습니다</string>
     <string name="recycle_refresh">휴지통 새로고침</string>
     <string name="recycle_empty">휴지통이 비어 있습니다</string>
-    <string name="recycle_restore_title">항목 %1$d개를 복원할까요?</string>
-    <string name="recycle_delete_title">항목 %1$d개를 영구 삭제할까요?</string>
+    <plurals name="recycle_restore_title">
+        <item quantity="other">항목 %1$d개를 복원할까요?</item>
+    </plurals>
+    <plurals name="recycle_delete_title">
+        <item quantity="other">항목 %1$d개를 영구 삭제할까요?</item>
+    </plurals>
     <string name="recycle_restore_message">선택한 항목이 원래 클라우드 폴더로 복원됩니다.</string>
     <string name="recycle_delete_message">파일을 영구 삭제합니다. 이 작업은 취소할 수 없습니다.</string>
     <string name="confirm_delete">삭제 확인</string>
@@ -325,9 +331,13 @@
     <string name="shares_empty">공유 기록 없음</string>
     <string name="share_expires_at">만료일: %1$s</string>
     <string name="share_again">다시 공유</string>
-    <string name="shares_cancel_title">공유 %1$d개를 중지할까요?</string>
+    <plurals name="shares_cancel_title">
+        <item quantity="other">공유 %1$d개를 중지할까요?</item>
+    </plurals>
     <string name="shares_cancel_message">링크를 가진 사용자가 파일에 액세스할 수 없게 됩니다.</string>
-    <string name="shares_canceled">공유 %1$d개를 중지했습니다</string>
+    <plurals name="shares_canceled">
+        <item quantity="other">공유 %1$d개를 중지했습니다</item>
+    </plurals>
     <string name="share_one_day">1일</string>
     <string name="share_one_week">7일</string>
     <string name="share_forever">만료 없음</string>

@@ -51,8 +51,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -64,13 +64,8 @@ import com.cloudnest.app.AppLanguage
 import com.cloudnest.app.Appearance
 import com.cloudnest.app.CloudModel
 import com.cloudnest.app.R
-import com.cloudnest.app.data.DriveFile
-import com.cloudnest.app.data.DrivePage
 import com.cloudnest.app.data.ShareLink
-import com.cloudnest.app.errorMessage
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.launch
 
 private enum class BottomBar { Navigation, Files, Transfers, Shares, Recycle }
 
@@ -208,7 +203,7 @@ internal fun CloudNest(
                         BottomBar.Files -> FileSelectionActions(browser.selectedFiles,
                             bottomBar == bar && !browser.busy && browser.action == null) { command ->
                             val files = browser.selectedFiles
-                            if (files.isNotEmpty() && browser.action == null) browser.action = FileAction(command.id, files)
+                            if (files.isNotEmpty() && browser.action == null) browser.action = FileAction(command, files)
                         }
                         BottomBar.Transfers -> SelectionActions(listOf(FileCommand.Delete),
                             bottomBar == bar && transferSelection.ids.isNotEmpty() && !transferSelection.deleting &&
@@ -354,8 +349,8 @@ private enum class LoginMode(val label: Int) { Password(R.string.login_password)
 @Composable
 private fun LoginDialog(model: CloudModel, launchPasswordLogin: () -> Unit, close: () -> Unit) {
     var mode by rememberSaveable { mutableStateOf(LoginMode.Password) }
-    var cookie by remember { mutableStateOf("") }
-    val canSubmit = mode == LoginMode.Password || cookie.isNotBlank()
+    val cookie = remember { TextFieldState() }
+    val canSubmit = mode == LoginMode.Password || cookie.text.isNotBlank()
     CloudDialog(
         onDismissRequest = close, icon = { Icon(Icons.Outlined.CloudQueue, null) },
         title = { Text(stringResource(R.string.sign_in_baidu)) },
@@ -369,8 +364,8 @@ private fun LoginDialog(model: CloudModel, launchPasswordLogin: () -> Unit, clos
                     LoginMode.Password -> Text(stringResource(R.string.login_password_help))
                     LoginMode.Cookie -> {
                         Text(stringResource(R.string.login_cookie_help))
-                        OutlinedTextField(cookie, { cookie = it }, Modifier.fillMaxWidth(), label = { Text("Cookie") },
-                            shape = MaterialTheme.shapes.small, singleLine = true, visualTransformation = PasswordVisualTransformation(), enabled = !model.authenticating)
+                        OutlinedSecureTextField(cookie, Modifier.fillMaxWidth(), label = { Text("Cookie") },
+                            shape = MaterialTheme.shapes.small, textObfuscationMode = TextObfuscationMode.Hidden, enabled = !model.authenticating)
                     }
                 }
                 if (model.authenticating) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -382,7 +377,7 @@ private fun LoginDialog(model: CloudModel, launchPasswordLogin: () -> Unit, clos
                 onClick = {
                     when (mode) {
                         LoginMode.Password -> { model.cancelAuth(); launchPasswordLogin() }
-                        LoginMode.Cookie -> model.signInCookie(cookie)
+                        LoginMode.Cookie -> model.signInCookie(cookie.text.toString())
                     }
                 }) { Text(stringResource(R.string.login)) }
         },
@@ -550,7 +545,7 @@ private fun SettingsScreen(model: CloudModel, shareSelection: ListSelection<Stri
                     if (index > 0) SettingsDivider()
                     val active = entry.session.id == session.id
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        ListItem(headlineContent = { Text(entry.profile?.name ?: stringResource(R.string.baidu_account),
+                        ListItem(content = { Text(entry.profile?.name ?: stringResource(R.string.baidu_account),
                             maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             supportingContent = {
                                 Text(stringResource(entry.loginMethod.label), style = MaterialTheme.typography.bodySmall)
@@ -686,36 +681,6 @@ internal fun CompactDialog(title: String, close: () -> Unit,
                     actions()
                 }
             }
-        }
-    }
-}
-
-internal class Pages {
-    var files by mutableStateOf(emptyList<DriveFile>())
-        private set
-    var loading by mutableStateOf(false)
-        private set
-    var error by mutableStateOf<String?>(null)
-        private set
-    var more by mutableStateOf(true)
-        private set
-    private var page = 1
-
-    suspend fun load(reset: Boolean = false, fetch: suspend (Int) -> DrivePage) {
-        if (loading || (!reset && !more)) return
-        loading = true
-        error = null
-        try {
-            val result = fetch(if (reset) 1 else page)
-            files = if (reset) result.files else (files + result.files).distinctBy(DriveFile::path)
-            page = if (reset) 2 else page + 1
-            more = result.more
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            error = errorMessage(e)
-        } finally {
-            loading = false
         }
     }
 }

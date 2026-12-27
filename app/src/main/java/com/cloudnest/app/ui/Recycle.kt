@@ -1,5 +1,6 @@
 package com.cloudnest.app.ui
 
+import androidx.compose.ui.res.pluralStringResource
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -14,7 +15,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -24,8 +24,6 @@ import com.cloudnest.app.data.DriveFile
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import com.cloudnest.app.data.DriveSession
-import com.cloudnest.app.errorMessage
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private enum class RecycleAction { Restore, Delete }
@@ -33,44 +31,29 @@ private enum class RecycleAction { Restore, Delete }
 @Composable
 internal fun RecycleScreen(model: CloudModel, account: DriveSession, selection: ListSelection<Long>, close: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     val resources = LocalResources.current
     val locale = LocalConfiguration.current.locales[0]
     val active = LocalPageActive.current
     val listState = rememberLazyListState()
-    var files by remember { mutableStateOf(emptyList<DriveFile>()) }
-    var page by remember { mutableIntStateOf(1) }
-    var loading by remember { mutableStateOf(false) }
-    var more by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val pages = remember(account.id) { Pages(DriveFile::id, stopOnRepeatedPage = true) }
+    val files = pages.files
+    val loading = pages.loading
+    val more = pages.more
+    val error = pages.error
     val busy = selection.busy
     val selecting = selection.active
 
     suspend fun load(reset: Boolean = false) {
-        if (loading || (!reset && !more && error == null)) return
-        loading = true
-        error = null
-        try {
-            val requested = if (reset) 1 else page
-            val result = model.api.recycleList(model.api.active(account.id), requested)
-            val updated = (if (reset) result.entries else files + result.entries).distinctBy(DriveFile::id)
-            more = result.more && (reset || updated.size > files.size)
-            files = updated
-            page = requested + 1
-            val retained = selection.ids.intersect(files.mapTo(hashSetOf(), DriveFile::id))
+        pages.load(reset) { page -> model.api.recycleList(model.api.active(account.id), page) }
+        if (selection.active && !pages.loading && pages.error == null) {
+            val retained = selection.ids.intersect(pages.files.mapTo(hashSetOf(), DriveFile::id))
             if (retained.isEmpty()) selection.clear() else selection.ids = retained
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            error = errorMessage(e)
-        } finally {
-            loading = false
         }
     }
 
     LaunchedEffect(account.id) { load(reset = true) }
     BackHandler(enabled = active) { if (selecting) selection.clear() else close() }
-    val ids = files.map(DriveFile::id)
+    val ids = remember(files) { files.map(DriveFile::id) }
     val allSelected = ids.isNotEmpty() && selection.ids.size == ids.size
     val pending = when {
         selection.action == FileCommand.Restore -> RecycleAction.Restore
@@ -144,8 +127,8 @@ internal fun RecycleScreen(model: CloudModel, account: DriveSession, selection: 
     if (!active) return
     pending?.let { action ->
         val title = when (action) {
-            RecycleAction.Restore -> stringResource(R.string.recycle_restore_title, selection.ids.size)
-            RecycleAction.Delete -> stringResource(R.string.recycle_delete_title, selection.ids.size)
+            RecycleAction.Restore -> pluralStringResource(R.plurals.recycle_restore_title, selection.ids.size, selection.ids.size)
+            RecycleAction.Delete -> pluralStringResource(R.plurals.recycle_delete_title, selection.ids.size, selection.ids.size)
         }
         CloudDialog(onDismissRequest = ::dismiss, title = { Text(title) },
             text = { Text(if (action == RecycleAction.Restore) stringResource(R.string.recycle_restore_message) else stringResource(R.string.recycle_delete_message)) },

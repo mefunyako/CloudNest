@@ -1,40 +1,25 @@
 package com.cloudnest.app.transfer
 
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
-import android.net.Network
 import android.net.Uri
-import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
-import androidx.work.CoroutineWorker
-import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
-import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OneTimeWorkRequest
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import androidx.work.WorkerParameters
 import androidx.work.await
 import androidx.work.workDataOf
 import androidx.concurrent.futures.await
-import com.cloudnest.app.CloudServices
-import com.cloudnest.app.MainActivity
-import com.cloudnest.app.R
-import com.cloudnest.app.data.BaiduApi
-import com.cloudnest.app.data.DriveFile
-import com.cloudnest.app.data.DriveSession
 import com.cloudnest.app.data.childPath
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -48,21 +33,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import okhttp3.Dns
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
-import java.net.InetAddress
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-private const val CHANNEL = "cloudnest_transfers"
 private const val SPEC = "spec:"
 private const val ACCOUNT = "account:"
 private const val WIFI_JOB = "transfer:wifi"
@@ -118,6 +101,33 @@ internal data class TransferItem(val spec: TransferSpec, val work: WorkInfo?, va
 
 internal data class LocalDownload(val exists: Boolean, val directory: String = "", val volume: String = "")
 
+private fun item(work: WorkInfo): TransferItem? = decodeItem(work) { TransferSpec.from(it.removePrefix(SPEC)) }
+
+private fun decodeItem(work: WorkInfo, parse: (String) -> TransferSpec): TransferItem? {
+    if (work.outputData.getBoolean("paused", false)) return null
+    val tag = work.tags.firstOrNull { it.startsWith(SPEC) } ?: return null
+    return runCatching { TransferItem(parse(tag), work) }.getOrNull()
+}
+
+// WorkManager re-emits the entire history for every progress tick. Keep only the
+// previous snapshot's specs, keyed by the full tag so retries can change Wi-Fi policy.
+internal class TransferSpecCache {
+    private var previous = emptyMap<String, TransferSpec>()
+
+    fun decode(work: List<WorkInfo>): List<TransferItem> {
+        val next = HashMap<String, TransferSpec>(work.size)
+        val items = work.mapNotNull { info ->
+            decodeItem(info) { tag ->
+                val spec = previous[tag] ?: TransferSpec.from(tag.removePrefix(SPEC))
+                next[tag] = spec
+                spec
+            }
+        }
+        previous = next
+        return items
+    }
+}
+
 internal class Transfers(context: Context) {
     private val app = context.applicationContext
     private val manager = WorkManager.getInstance(context)
@@ -153,12 +163,20 @@ internal class Transfers(context: Context) {
         }
     }
 
+    private fun recordedItems(session: String): Flow<List<TransferItem>> = flow {
+        val cache = TransferSpecCache()
+        manager.getWorkInfosByTagFlow(ACCOUNT + session).collect { work ->
+            emit(cache.decode(work))
+        }
+    }
+
     fun observe(session: String): Flow<List<TransferItem>> = combine(
-        manager.getWorkInfosByTagFlow(ACCOUNT + session), paused, cleared, slots.state, wifi.networks,
+        recordedItems(session), paused, cleared, slots.state, wifi.networks,
     ) { list, waiting, hidden, active, wifiNetworks ->
         currentItems(session, list, waiting, hidden).map {
+            if (it.state?.isFinished == true) return@map it
             val activeTransfer = it.state == WorkInfo.State.RUNNING && it.work?.id in active.running
-            val saved = if (!it.spec.upload && !activeTransfer && it.state?.isFinished != true) {
+            val saved = if (!it.spec.upload && !activeTransfer) {
                 if (it.spec.folder) folderDownload(it.spec).bytes else downloadPart(it.spec).bytes
             } else 0
             it.copy(running = activeTransfer, savedBytes = saved,
@@ -166,13 +184,13 @@ internal class Transfers(context: Context) {
         }.sortedByDescending(TransferItem::dateTime)
     }.flowOn(Dispatchers.IO)
 
-    private fun currentItems(session: String, list: List<WorkInfo>, waiting: Map<String, Paused>, hidden: Set<String>): List<TransferItem> {
-        val byId = list.mapNotNull(::item).groupBy { it.spec.id }
+    private fun currentItems(session: String, list: List<TransferItem>, waiting: Map<String, Paused>, hidden: Set<String>): List<TransferItem> {
+        val byId = list.filter { it.spec.session == session && it.state != WorkInfo.State.CANCELLED }.groupBy { it.spec.id }
         val pausedForAccount = waiting.filterValues { it.spec.session == session }
         return (byId.keys + pausedForAccount.keys).mapNotNull { id ->
-            val group = byId[id].orEmpty().filter { it.state != WorkInfo.State.CANCELLED }
+            val group = byId[id].orEmpty()
             val held = pausedForAccount[id]
-            val attempts = group.filter { it.work?.id != held?.workId }
+            val attempts = if (held == null) group else group.filter { it.work?.id != held.workId }
             val current = attempts.firstOrNull { it.state?.isFinished == false }
                 ?: attempts.maxByOrNull(TransferItem::finishedAt)
                 ?: held?.let { entry ->
@@ -188,7 +206,7 @@ internal class Transfers(context: Context) {
 
     fun setLimit(upload: Boolean, count: Int) {
         require(count in limitRange)
-        preferences.edit().putInt(if (upload) "uploads" else "downloads", count).apply()
+        preferences.edit { putInt(if (upload) "uploads" else "downloads", count) }
         slots.setLimit(upload, count)
     }
 
@@ -210,7 +228,7 @@ internal class Transfers(context: Context) {
 
     @Synchronized
     internal fun clearFailures(id: String) {
-        if (failures.contains(id)) failures.edit().remove(id).apply()
+        if (failures.contains(id)) failures.edit { remove(id) }
     }
 
     private fun schedule(spec: TransferSpec, policy: ExistingWorkPolicy): androidx.work.Operation =
@@ -316,7 +334,7 @@ internal class Transfers(context: Context) {
     }
 
     suspend fun deleteTasks(session: String, ids: Set<String>, deleteLocal: Boolean): Int = changes.withLock {
-        suspend fun selected() = currentItems(session, manager.getWorkInfosByTag(ACCOUNT + session).await(),
+        suspend fun selected() = currentItems(session, manager.getWorkInfosByTag(ACCOUNT + session).await().mapNotNull(::item),
             paused.value, cleared.value).filter { it.spec.id in ids }
         withContext(NonCancellable + Dispatchers.IO) {
             var failed = 0
@@ -365,7 +383,7 @@ internal class Transfers(context: Context) {
             for (value in uris) {
                 currentCoroutineContext().ensureActive()
                 val local = runCatching {
-                    app.contentResolver.query(Uri.parse(value),
+                    app.contentResolver.query(value.toUri(),
                         arrayOf(MediaStore.Downloads.RELATIVE_PATH, MediaStore.Downloads.VOLUME_NAME), null, null, null)?.use {
                         if (it.moveToFirst()) LocalDownload(true, it.getString(0).orEmpty().trimEnd('/'), it.getString(1).orEmpty())
                         else LocalDownload(false)
@@ -379,7 +397,7 @@ internal class Transfers(context: Context) {
     private fun deleteLocalDownload(value: String): Boolean = downloadMedia.delete(value)
 
     private fun deleteLocalUpload(value: String): Boolean {
-        val source = Uri.parse(value)
+        val source = value.toUri()
         if (source.scheme != "content") return false
         val uri = source.uploadDocumentUri()
         val resolver = app.contentResolver
@@ -428,12 +446,6 @@ internal class Transfers(context: Context) {
 
     suspend fun <T> withSlot(workId: UUID, spec: TransferSpec, block: suspend () -> T): T =
         slots.run(workId, TransferSlots.Task(spec.id, spec.upload, if (spec.upload) spec.session to spec.path else null), block)
-
-    private fun item(work: WorkInfo): TransferItem? {
-        if (work.outputData.getBoolean("paused", false)) return null
-        val tag = work.tags.firstOrNull { it.startsWith(SPEC) } ?: return null
-        return runCatching { TransferItem(TransferSpec.from(tag.removePrefix(SPEC)), work) }.getOrNull()
-    }
 
     private fun loadPaused(): Map<String, Paused> {
         val stored = runCatching { JSONObject(preferences.getString("paused", "{}").orEmpty()) }.getOrElse { JSONObject() }
@@ -495,173 +507,4 @@ internal fun localUpload(context: Context, session: String, folder: String, sour
     }
     return TransferSpec(session = session, name = display, path = path, size = if (source.directory) -1 else size,
         source = uri.toString(), wifi = wifi, folder = source.directory)
-}
-
-class TransferWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
-    private val services = CloudServices.get(context)
-    private val resolver = context.contentResolver
-    private val downloadMedia = services.transfers.downloadMedia
-    private val notifications = context.getSystemService(NotificationManager::class.java)
-    private val speed = TransferSpeed()
-    private var lastProgress = -1000L
-
-    private fun foreground(spec: TransferSpec, done: Long = 0, total: Long = spec.size): ForegroundInfo {
-        notifications.createNotificationChannel(NotificationChannel(CHANNEL, "网盘传输", NotificationManager.IMPORTANCE_LOW))
-        val open = PendingIntent.getActivity(applicationContext, 1,
-            Intent(applicationContext, MainActivity::class.java).putExtra("transfers", true),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val note = Notification.Builder(applicationContext, CHANNEL)
-            .setSmallIcon(R.drawable.ic_cloudnest_notification)
-            .setContentTitle(if (spec.upload) "正在上传" else "正在下载")
-            .setContentText(spec.name)
-            .setContentIntent(open)
-            .setOnlyAlertOnce(true)
-            .setOngoing(true)
-            .setProgress(100, if (total > 0) (done.toDouble() / total * 100).toInt().coerceIn(0, 100) else 0, total <= 0)
-            .addAction(Notification.Action.Builder(null, "取消", WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)).build())
-            .build()
-        return ForegroundInfo(id.hashCode(), note, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-    }
-
-    override suspend fun getForegroundInfo(): ForegroundInfo = foreground(TransferSpec.from(inputData.getString("spec").orEmpty()))
-
-    private suspend fun progress(spec: TransferSpec, done: Long, total: Long) {
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastProgress < TRANSFER_PROGRESS_INTERVAL_MS && done != total) return
-        lastProgress = now
-        val bytesPerSecond = if (done < 0 || done == total) 0L else speed.sample(done, now)
-        setProgress(workDataOf("done" to done, "total" to total,
-            "bytesPerSecond" to bytesPerSecond, "speedSampleTime" to now))
-        setForeground(foreground(spec, done, total))
-    }
-
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val spec = TransferSpec.from(inputData.getString("spec") ?: return@withContext Result.failure())
-        val transfers = services.transfers
-        if (transfers.isPaused(spec, id)) return@withContext Result.failure(workDataOf("paused" to true))
-        val wifi = if (spec.wifi) {
-            transfers.wifi.awaitNetwork(network ?: transfers.connectivity.activeNetwork) ?: return@withContext Result.retry()
-        } else null
-        transfers.withSlot(id, spec) {
-            if (transfers.isPaused(spec, id)) Result.failure(workDataOf("paused" to true)) else transfer(spec, wifi)
-        }
-    }
-
-    private suspend fun uploadFile(api: BaiduApi, session: DriveSession, uri: Uri, path: String, staging: File,
-        update: suspend (Long, Long) -> Unit,
-    ): Long {
-        val input = resolver.openInputStream(uri) ?: throw IOException("无法读取本地文件")
-        input.use { source ->
-            staging.outputStream().use { output ->
-                val buffer = ByteArray(128 * 1024)
-                while (true) {
-                    currentCoroutineContext().ensureActive()
-                    val count = source.read(buffer)
-                    if (count < 0) break
-                    output.write(buffer, 0, count)
-                }
-            }
-        }
-        val bytes = staging.length()
-        api.upload(session, staging, path, update)
-        return bytes
-    }
-
-    private suspend fun transfer(spec: TransferSpec, wifi: Network?): Result {
-        val networks = services.transfers.wifi
-        val api = wifi?.let { connection -> services.api.withNetwork(connection.socketFactory, object : Dns {
-            override fun lookup(hostname: String): List<InetAddress> = connection.getAllByName(hostname).toList()
-        }) }
-            ?: services.api
-        val staging = File(applicationContext.cacheDir, "transfer-$id")
-        val part = if (spec.upload || spec.folder) null else services.transfers.downloadPart(spec)
-        suspend fun <T> online(action: suspend () -> T): T? = if (wifi == null) action() else networks.whileConnected(wifi, action)
-        try {
-            if (wifi != null && wifi !in networks.networks.value) return Result.retry()
-            setForeground(foreground(spec, part?.bytes ?: 0))
-            val result: Data = if (spec.upload) {
-                val uploaded = online {
-                    val session = api.active(spec.session)
-                    if (spec.folder) {
-                        FolderUpload(services.transfers.folderUploadJournal(spec)).upload(resolver, api, session, spec,
-                            send = { uri, path, update -> uploadFile(api, session, uri, path, staging, update) },
-                            progress = { done, total -> progress(spec, done, total) })
-                    } else {
-                        uploadFile(api, session, Uri.parse(spec.source), spec.path, staging) { done, total -> progress(spec, done, total) }
-                    }
-                } ?: return Result.retry()
-                workDataOf("finished" to System.currentTimeMillis(), "total" to uploaded)
-            } else if (spec.folder) {
-                val folder = services.transfers.folderDownload(spec)
-                val publication = services.transfers.folderPublication(spec)
-                val target = spec.folderDirectory
-                val total = publication.total ?: run {
-                    check(publication.removeLegacyFiles(downloadMedia::delete)) { "无法清除未完成的文件夹下载" }
-                    val entries = online { folder.fetch(api, api.active(spec.session), spec) { done, bytes ->
-                        progress(spec, done, bytes)
-                    } } ?: return Result.retry()
-                    publishFolder(target, entries, publication)
-                }
-                folder.clear()
-                workDataOf("localFolder" to target, "finished" to System.currentTimeMillis(),
-                    "total" to total)
-            } else {
-                requireNotNull(part)
-                val published = part.published
-                val total = if (published != null) part.bytes else online {
-                    val session = api.active(spec.session)
-                    val file = DriveFile(spec.fileId, spec.path, spec.name, false, spec.size, 0, null)
-                    part.fetch(api, session, file) { done, total -> progress(spec, done, total) }
-                } ?: return Result.retry()
-                currentCoroutineContext().ensureActive()
-                val local = published ?: downloadMedia.publish(checkNotNull(part.uri))
-                part.clearCache()
-                workDataOf("local" to local.toString(), "finished" to System.currentTimeMillis(), "total" to total)
-            }
-            services.transfers.clearFailures(spec.id)
-            return Result.success(result)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (wifi != null && wifi !in networks.networks.value) {
-                return Result.retry()
-            }
-            if (services.transfers.registerFailure(spec.id)) return Result.retry()
-            val message = when (e) {
-                is SecurityException -> "云栖无法访问这个本地文件"
-                is IOException, is IllegalArgumentException -> e.message
-                else -> null
-            }
-            return Result.failure(workDataOf("error" to (message ?: "传输失败，请重试"), "finished" to System.currentTimeMillis()))
-        } finally {
-            staging.delete()
-        }
-    }
-
-    private suspend fun publishFolder(root: String, entries: List<FolderEntry>, publication: FolderPublication): Long {
-        fun target(parts: List<String>) = if (parts.isEmpty()) root else "$root/${parts.joinToString("/")}"
-        check(publication.removeUnlistedFiles(entries.mapNotNull(FolderEntry::uri).toSet(), downloadMedia::delete)) {
-            "无法清除未完成的文件夹下载"
-        }
-        for (path in emptyFolderPaths(entries)) {
-            currentCoroutineContext().ensureActive()
-            val marker = downloadMedia.insert("cloudnest-${UUID.randomUUID()}.tmp", target(path))
-            try {
-                publication.record(marker.toString())
-                downloadMedia.open(marker).close()
-            } finally {
-                check(downloadMedia.delete(marker.toString())) { "无法清理目录临时文件" }
-            }
-        }
-        var total = 0L
-        for ((_, uri, size) in entries) {
-            if (uri == null) continue
-            currentCoroutineContext().ensureActive()
-            downloadMedia.publish(Uri.parse(uri))
-            total += size
-        }
-        currentCoroutineContext().ensureActive()
-        publication.complete(total)
-        return total
-    }
 }

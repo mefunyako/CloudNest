@@ -12,6 +12,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.core.net.toUri
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -100,7 +101,7 @@ class BaiduLoginActivity : ComponentActivity() {
                     request.isForMainFrame && !trusted(request.url)
 
                 override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
-                    val target = Uri.parse(url)
+                    val target = url.toUri()
                     if (!trusted(target)) {
                         view.stopLoading()
                         fail("百度登录页返回了不受支持的地址")
@@ -115,7 +116,7 @@ class BaiduLoginActivity : ComponentActivity() {
                 override fun onPageFinished(view: WebView, url: String) {
                     if (url != view.url || finishingLogin) return
                     loading = false
-                    val target = Uri.parse(url)
+                    val target = url.toUri()
                     if (trusted(target) && target.host == "pan.baidu.com" && failure == null) {
                         awaitSession(manager)
                     }

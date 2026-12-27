@@ -27,6 +27,7 @@ import com.cloudnest.app.R
 import com.cloudnest.app.data.DriveFile
 
 internal enum class FileCommand(val id: String, val label: Int, val icon: ImageVector, val shortLabel: Int = label) {
+    NewFolder("mkdir", R.string.new_folder, Icons.Outlined.CreateNewFolder),
     Download("download", R.string.download, Icons.Outlined.FileDownload),
     DownloadLinks("downloadLinks", R.string.get_download_links, Icons.Outlined.Link, R.string.download_links_short),
     Rename("rename", R.string.rename, Icons.Outlined.Edit),

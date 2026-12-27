@@ -149,14 +149,13 @@ internal class CloudModel(private val app: Application) : AndroidViewModel(app) 
         val verified = api.profile(value)
         accountChanges.withLock {
             withContext(NonCancellable) {
-                activate(api.saveAccount(value, verified, method))
+                activate(api.saveAccount(value, verified, method), verified)
                 loginGeneration++
             }
         }
     }
 
-    private fun activate(saved: List<SavedAccount>) {
-        accountJob?.cancel()
+    private fun activate(saved: List<SavedAccount>, verified: DriveProfile? = null) {
         val next = saved.firstOrNull()
         if (session?.id != next?.session?.id) {
             if (session != null) app.stopService(Intent(app, PlaybackService::class.java))
@@ -167,7 +166,7 @@ internal class CloudModel(private val app: Application) : AndroidViewModel(app) 
         accounts = saved
         session = next?.session
         profile = next?.profile
-        loadAccount()
+        refreshAccount(verified)
         next?.session?.id?.let { id -> action { withContext(Dispatchers.IO) { transfers.repairQueue(id) } } }
     }
 
@@ -186,13 +185,15 @@ internal class CloudModel(private val app: Application) : AndroidViewModel(app) 
         }
     }
 
-    fun loadAccount() {
+    fun loadAccount() = refreshAccount(verified = null)
+
+    private fun refreshAccount(verified: DriveProfile?) {
         accountJob?.cancel()
-        val id = session?.id ?: return
+        val current = session ?: return
+        val id = current.id
         accountJob = viewModelScope.launch {
             try {
-                val current = api.active(id)
-                val loaded = api.profile(current)
+                val loaded = verified ?: api.profile(current)
                 suspend fun display(value: DriveProfile) {
                     val saved = withContext(Dispatchers.IO) { services.store.updateProfile(id, value) }
                     if (session?.id == id) {
@@ -200,7 +201,7 @@ internal class CloudModel(private val app: Application) : AndroidViewModel(app) 
                         accounts = saved
                     }
                 }
-                display(loaded)
+                if (verified == null) display(loaded)
                 val levelRefresh = launch { api.membershipLevel(current, loaded)?.let { display(loaded.copy(vipLevel = it)) } }
                 val space = try {
                     api.quota(current)
@@ -344,12 +345,12 @@ internal class CloudModel(private val app: Application) : AndroidViewModel(app) 
 
     fun setWifiOnly(value: Boolean) {
         wifi = value
-        preferences.edit().putBoolean("wifi", value).apply()
+        preferences.edit { putBoolean("wifi", value) }
     }
 
     fun changeAppearance(value: Appearance) {
         appearance = value
-        preferences.edit().putString("appearance", value.name).apply()
+        preferences.edit { putString("appearance", value.name) }
     }
 
     fun changeLiquidNavigation(value: Boolean) {
@@ -422,7 +423,7 @@ internal class CloudModel(private val app: Application) : AndroidViewModel(app) 
 
     fun setGridView(value: Boolean) {
         grid = value
-        preferences.edit().putBoolean("grid", value).apply()
+        preferences.edit { putBoolean("grid", value) }
     }
 
     fun recordQuery(query: String) {
@@ -436,7 +437,7 @@ internal class CloudModel(private val app: Application) : AndroidViewModel(app) 
     }
 
     private fun saveHistory() {
-        preferences.edit().putString("search", JSONArray(searchHistory).toString()).apply()
+        preferences.edit { putString("search", JSONArray(searchHistory).toString()) }
     }
 
     private fun loadHistory(): List<String> = runCatching {

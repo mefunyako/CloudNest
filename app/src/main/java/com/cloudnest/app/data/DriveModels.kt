@@ -34,7 +34,7 @@ data class DriveFile(
     val storedAt: Long = 0,
     val alternateThumbnails: List<String> = emptyList(),
 ) {
-    val kind: FileKind get() = fileKind(name, directory)
+    val kind: FileKind = fileKind(name, directory)
 
     companion object {
         fun from(json: JSONObject): DriveFile {
@@ -55,18 +55,25 @@ data class DriveFile(
     }
 }
 
-internal fun baiduThumbnailUrls(json: JSONObject): List<String> = buildList {
-    val thumbs = json.optJSONObject("thumbs")
-    for (key in listOf("url2", "url1", "url3")) thumbs?.optString(key)?.let(::add)
-    json.optJSONArray("thumbs")?.let { urls -> repeat(urls.length()) { add(urls.optString(it)) } }
-    add(json.optString("thumb"))
-    add(json.optString("thumbnail"))
-    if (json.opt("thumbs") is String) add(json.optString("thumbs"))
-}.mapNotNull { baiduThumbnailUrl(it)?.toString() }.distinct()
+internal fun baiduThumbnailUrls(json: JSONObject): List<String> {
+    if (!json.has("thumbs") && !json.has("thumb") && !json.has("thumbnail")) return emptyList()
+    return buildList {
+        val thumbs = json.opt("thumbs")
+        when (thumbs) {
+            is JSONObject -> {
+                add(thumbs.optString("url2"))
+                add(thumbs.optString("url1"))
+                add(thumbs.optString("url3"))
+            }
+            is JSONArray -> repeat(thumbs.length()) { add(thumbs.optString(it)) }
+        }
+        add(json.optString("thumb"))
+        add(json.optString("thumbnail"))
+        if (thumbs is String) add(thumbs)
+    }.mapNotNull { if (it.isBlank()) null else baiduThumbnailUrl(it)?.toString() }.distinct()
+}
 
 data class DrivePage(val files: List<DriveFile>, val more: Boolean)
-
-internal data class RecyclePage(val entries: List<DriveFile>, val more: Boolean)
 
 internal data class DriveTotals(val bytes: Long, val files: Long, val folders: Long)
 

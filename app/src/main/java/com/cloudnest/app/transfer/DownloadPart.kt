@@ -147,7 +147,7 @@ internal class DownloadPart(private val directory: File, id: String, private val
                 if (response.header("Content-Encoding")?.equals("identity", ignoreCase = true) == false) {
                     throw IOException("百度网盘返回了不支持的下载编码")
                 }
-                val body = response.body ?: throw IOException("百度网盘没有返回文件内容")
+                val body = response.body
                 val length = body.contentLength()
 
                 val from: Long
@@ -360,14 +360,14 @@ internal class DownloadPart(private val directory: File, id: String, private val
     private fun Response.requireRange(expected: LongRange) {
         if (code != 206 || parseRange(header("Content-Range")) != Range(expected.first, expected.last, expectedSize) ||
             header("Content-Encoding")?.equals("identity", ignoreCase = true) == false) throw RangeRejected()
-        val length = body?.contentLength() ?: throw RangeRejected()
+        val length = body.contentLength()
         if (length >= 0 && length != expected.last - expected.first + 1) throw RangeRejected()
     }
 
     private suspend fun Response.writeRange(channel: FileChannel, range: LongRange, buffer: ByteBuffer,
         progress: (Int) -> Unit) {
         var offset = range.first
-        requireNotNull(body).source().use { input ->
+        body.source().use { input ->
             while (offset <= range.last) {
                 val length = minOf(buffer.capacity().toLong(), range.last - offset + 1).toInt()
                 buffer.clear().limit(length)

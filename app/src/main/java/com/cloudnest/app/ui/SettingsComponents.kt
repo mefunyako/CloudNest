@@ -103,11 +103,11 @@ internal fun SettingsSwitch(title: String, icon: ImageVector, color: SettingsIco
 }
 
 @Composable
-private fun SettingsRow(title: String, icon: ImageVector, color: SettingsIconColor, action: Modifier,
+private fun SettingsRow(title: String, icon: ImageVector, color: SettingsIconColor, modifier: Modifier,
     trailing: @Composable () -> Unit,
 ) {
     val tint = color.tint()
-    Row(Modifier.fillMaxWidth().then(action).heightIn(min = CloudSpacing.touch).padding(horizontal = 12.dp),
+    Row(Modifier.fillMaxWidth().then(modifier).heightIn(min = CloudSpacing.touch).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(28.dp).clip(MaterialTheme.shapes.extraSmall).background(tint.copy(alpha = 0.12f)),
             contentAlignment = Alignment.Center) {

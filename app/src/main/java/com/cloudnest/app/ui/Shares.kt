@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.cloudnest.app.CloudModel
+import com.cloudnest.app.data.DriveFile
 import com.cloudnest.app.data.DrivePage
 import com.cloudnest.app.data.ShareLink
 import com.cloudnest.app.data.SharedFolder
@@ -35,7 +36,7 @@ internal fun FolderDialog(title: String, close: () -> Unit, listFolders: suspend
     maxHeight: Dp = Dp.Unspecified, showClose: Boolean = true, choose: (String) -> Unit) {
     var path by rememberSaveable { mutableStateOf("/") }
     val scope = rememberCoroutineScope()
-    val pages = remember(path) { Pages() }
+    val pages = remember(path) { Pages(DriveFile::path) }
     suspend fun loadFolders() {
         val directory = path
         val shown = pages.files.size
@@ -87,7 +88,7 @@ internal fun ShareDialog(model: CloudModel, link: ShareLink, close: () -> Unit) 
     var choose by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
-    val pages = remember(dir, code) { Pages() }
+    val pages = remember(dir, code) { Pages(DriveFile::path) }
     val readyToLoad = code.isEmpty() || code.length == 4
     val scope = rememberCoroutineScope()
     suspend fun load(page: Int): DrivePage {

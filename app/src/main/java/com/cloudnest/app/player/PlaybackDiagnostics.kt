@@ -3,13 +3,15 @@ package com.cloudnest.app.player
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Build
 import android.os.Process
+import androidx.core.content.edit
 import androidx.annotation.RequiresApi
 import com.cloudnest.app.BuildConfig
 import java.io.File
 
-internal class PlaybackDiagnostics private constructor(private val app: Context) {
+internal class PlaybackDiagnostics private constructor(private val preferences: SharedPreferences, private val report: File) {
     private data class Attempt(val pid: Int, val started: Long, val stage: String, val version: String)
 
     @Volatile private var stage = "打开播放器"
@@ -17,24 +19,24 @@ internal class PlaybackDiagnostics private constructor(private val app: Context)
     fun mark(value: String) {
         if (active !== this || stage == value) return
         stage = value
-        prefs(app).edit().putString("stage", value).apply()
+        preferences.edit { putString("stage", value) }
     }
 
     fun finish() {
         if (active !== this) return
         active = null
-        prefs(app).edit().clear().apply()
+        preferences.edit { clear() }
     }
 
     private fun record(error: Throwable) {
-        val report = buildString {
+        val text = buildString {
             appendLine(header(stage, BuildConfig.VERSION_NAME))
             for (cause in generateSequence(error) { it.cause }.take(4)) {
                 appendLine(cause.javaClass.name)
                 cause.stackTrace.take(24).forEach { frame -> appendLine("  at $frame") }
             }
         }
-        reportFile(app).writeText(report)
+        report.writeText(text)
     }
 
     companion object {
@@ -50,7 +52,9 @@ internal class PlaybackDiagnostics private constructor(private val app: Context)
                 if (previous != null) {
                     Thread.setDefaultUncaughtExceptionHandler { thread, error ->
                         try {
-                            runCatching { active?.record(error) }
+                            active?.record(error)
+                        } catch (_: Exception) {
+                            // Diagnostics must not prevent Android from handling the original crash.
                         } finally {
                             previous.uncaughtException(thread, error)
                         }
@@ -58,11 +62,14 @@ internal class PlaybackDiagnostics private constructor(private val app: Context)
                     handlerInstalled = true
                 }
             }
-            return PlaybackDiagnostics(app).also { session ->
+            return PlaybackDiagnostics(prefs(app), reportFile(app)).also { session ->
                 active = session
-                prefs(app).edit().putInt("pid", Process.myPid())
-                    .putLong("started", System.currentTimeMillis()).putString("stage", session.stage)
-                    .putString("version", BuildConfig.VERSION_NAME).apply()
+                session.preferences.edit {
+                    putInt("pid", Process.myPid())
+                    putLong("started", System.currentTimeMillis())
+                    putString("stage", session.stage)
+                    putString("version", BuildConfig.VERSION_NAME)
+                }
             }
         }
 
@@ -76,17 +83,21 @@ internal class PlaybackDiagnostics private constructor(private val app: Context)
                 if (pid == 0 || pid == Process.myPid()) return recorded
                 Attempt(pid, preferences.getLong("started", 0), preferences.getString("stage", null).orEmpty(),
                     preferences.getString("version", BuildConfig.VERSION_NAME).orEmpty())
-                    .also { preferences.edit().clear().apply() }
+                    .also { preferences.edit { clear() } }
             }
             val systemReport = if (recorded == null && Build.VERSION.SDK_INT >= 30) {
                 runCatching { systemExitReport(context, attempt) }.getOrNull()
             } else null
-            if (systemReport != null) runCatching { file.writeText(systemReport) }
+            if (systemReport != null) try {
+                file.writeText(systemReport)
+            } catch (_: java.io.IOException) {
+                // The in-memory report is still available.
+            }
             return recorded ?: systemReport
         }
 
         fun dismiss(context: Context) {
-            runCatching { reportFile(context).delete() }
+            reportFile(context).delete()
         }
 
         @RequiresApi(30)

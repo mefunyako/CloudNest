@@ -85,9 +85,6 @@
     <string name="network_wifi">僅 Wi-Fi</string>
     <string name="network_cellular_full">允許使用行動數據手動上傳與下載</string>
     <string name="network_wifi_full">僅透過 Wi-Fi 手動上傳與下載</string>
-    <string name="advanced_settings">進階設定</string>
-    <string name="cookie_instructions">請使用同一百度帳號的 Cookie，包含 BDUSS 和 STOKEN，格式為 BDUSS=***;STOKEN=***。</string>
-    <string name="verify_and_save">驗證並儲存</string>
     <string name="refresh_account">重新整理帳號資訊</string>
     <string name="avatar">大頭貼</string>
     <string name="signed_out">未登入</string>
@@ -184,7 +181,9 @@
     <string name="resume">繼續</string>
     <string name="pause">暫停</string>
     <string name="retry">重試</string>
-    <string name="items_not_deleted">有 %1$d 項未能刪除</string>
+    <plurals name="items_not_deleted">
+        <item quantity="other">有 %1$d 項未能刪除</item>
+    </plurals>
     <string name="cannot_open_download_location">此裝置無法開啟下載位置</string>
     <string name="cannot_open_in_directory">無法開啟檔案，請在 %1$s 中檢查</string>
     <string name="transfer_speed">%1$s/秒</string>
@@ -240,8 +239,12 @@
     <string name="batch_rename_review_rule">請檢查第 %1$d 條規則</string>
     <string name="batch_rename_review_preview">請在預覽中檢查無效名稱或衝突</string>
     <string name="batch_rename_no_changes">沒有可重新命名的項目</string>
-    <string name="batch_rename_change_count">將重新命名 %1$d 項，共 %2$d 項</string>
-    <string name="batch_rename_done">已重新命名 %1$d 項</string>
+    <plurals name="batch_rename_change_count">
+        <item quantity="other">將重新命名 %1$d 項，共 %2$d 項</item>
+    </plurals>
+    <plurals name="batch_rename_done">
+        <item quantity="other">已重新命名 %1$d 項</item>
+    </plurals>
     <string name="batch_rename_unchanged">名稱無變更</string>
     <string name="batch_rename_search_required">請輸入要尋找的內容</string>
     <string name="batch_rename_invalid_pattern">請輸入有效的正則表示式</string>
@@ -273,7 +276,6 @@
     <string name="search_files">搜尋雲端檔案</string>
     <string name="search">搜尋</string>
     <string name="clear_search">清除搜尋內容</string>
-    <string name="close_search">關閉搜尋</string>
     <string name="file_name">名稱</string>
     <string name="modified_time">修改時間</string>
     <string name="file_size">檔案大小</string>
@@ -313,8 +315,12 @@
     <string name="recycle_deleted">已永久刪除選取項目</string>
     <string name="recycle_refresh">重新整理資源回收筒</string>
     <string name="recycle_empty">資源回收筒是空的</string>
-    <string name="recycle_restore_title">還原 %1$d 項？</string>
-    <string name="recycle_delete_title">永久刪除 %1$d 項？</string>
+    <plurals name="recycle_restore_title">
+        <item quantity="other">還原 %1$d 項？</item>
+    </plurals>
+    <plurals name="recycle_delete_title">
+        <item quantity="other">永久刪除 %1$d 項？</item>
+    </plurals>
     <string name="recycle_restore_message">選取項目將還原到原來的雲端資料夾。</string>
     <string name="recycle_delete_message">此操作會永久刪除檔案，無法復原。</string>
     <string name="confirm_delete">確認刪除</string>
@@ -325,9 +331,13 @@
     <string name="shares_empty">暫無分享紀錄</string>
     <string name="share_expires_at">有效期限至 %1$s</string>
     <string name="share_again">再次分享</string>
-    <string name="shares_cancel_title">取消 %1$d 項分享？</string>
+    <plurals name="shares_cancel_title">
+        <item quantity="other">取消 %1$d 項分享？</item>
+    </plurals>
     <string name="shares_cancel_message">取消後，持有連結的人將無法透過連結存取檔案。</string>
-    <string name="shares_canceled">已取消 %1$d 項分享</string>
+    <plurals name="shares_canceled">
+        <item quantity="other">已取消 %1$d 項分享</item>
+    </plurals>
     <string name="share_one_day">1 天</string>
     <string name="share_one_week">7 天</string>
     <string name="share_forever">永久</string>
