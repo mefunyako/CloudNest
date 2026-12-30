@@ -383,12 +383,12 @@ internal class CloudModel(private val app: Application) : AndroidViewModel(app) 
         }
     }
 
-    suspend fun createShare(files: List<DriveFile>, period: Int): String {
+    suspend fun createShare(files: List<DriveFile>, period: Int, code: String): String {
         val id = session?.id ?: throw IOException("请先登录百度网盘")
         val name = if (files.size == 1) files.first().name else "${files.first().name}等 ${files.size} 项"
         val current = api.active(id)
         val sources = files.map { ShareSource(it.id, it.path) }
-        return recordShare(id, sources, name, period) { api.createShare(current, sources, period) }
+        return recordShare(id, sources, name, period) { api.createShare(current, sources, period, code) }
     }
 
     suspend fun reshare(id: String, record: ShareRecord, period: Int): String {

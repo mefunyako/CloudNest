@@ -33,7 +33,6 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
-import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
@@ -749,11 +748,12 @@ class BaiduApi private constructor(private val store: SessionStore, private val 
         return requested.map { ShareSource(it.id, located.getValue(it.id)) }
     }
 
-    internal suspend fun createShare(session: DriveSession, files: List<ShareSource>, period: Int): CreatedShare {
+    internal suspend fun createShare(session: DriveSession, files: List<ShareSource>, period: Int,
+        password: String = generateShareCode(),
+    ): CreatedShare {
         require(files.isNotEmpty()) { "请选择要分享的文件" }
-        val alphabet = "23456789abcdefghjkmnpqrstuvwxyz"
-        val random = SecureRandom()
-        val password = (1..4).map { alphabet[random.nextInt(alphabet.length)] }.joinToString("")
+        require(period in 0..365) { "分享有效期无效" }
+        require(shareCodePattern.matches(password)) { "分享提取码无效" }
         val data = json(pan.endpoint("/share/pset"), form(
             "path_list" to JSONArray(files.map(ShareSource::path)).toString(), "schannel" to "4", "channel_list" to "[]",
             "period" to period.toString(), "pwd" to password, "share_type" to "9"),
@@ -764,7 +764,7 @@ class BaiduApi private constructor(private val store: SessionStore, private val 
             ?: throw IOException("百度网盘未返回有效的分享链接")
         val id = sequenceOf(data.optString("shareid"), data.optString("share_id"))
             .firstOrNull { it.toLongOrNull()?.let { number -> number > 0 } == true }.orEmpty()
-        val actual = data.optString("pwd").takeIf { !data.isNull("pwd") && it.matches(Regex("[A-Za-z0-9]{4}")) }
+        val actual = data.optString("pwd").takeIf { !data.isNull("pwd") && shareCodePattern.matches(it) }
             ?: link.code.ifBlank { password }
         return CreatedShare(id, link.outputUrl(actual))
     }

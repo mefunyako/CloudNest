@@ -343,6 +343,15 @@
     <string name="share_one_week">7 天</string>
     <string name="share_forever">永久</string>
     <string name="share_expiration">分享有效期</string>
+    <string name="share_code">提取码</string>
+    <string name="share_code_random">随机生成</string>
+    <string name="share_custom">自定义</string>
+    <string name="share_days_hint">可设定 365 天内任意有效期</string>
+    <string name="share_days_unit">天</string>
+    <string name="share_days_error">请输入 1～365 天</string>
+    <string name="share_code_hint">输入 4 位字母或数字</string>
+    <string name="share_code_refresh">换一个</string>
+    <string name="share_code_length">%1$d/4</string>
     <string name="download_enqueued">已加入下载队列</string>
     <string name="download_enqueue_result">已加入 %1$d 项，%2$d 项添加失败。%3$s</string>
     <string name="offline_download">离线下载</string>

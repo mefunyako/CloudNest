@@ -3,6 +3,21 @@ package com.cloudnest.app.data
 import com.cloudnest.app.R
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.SecureRandom
+
+internal val shareCodePattern = Regex("[A-Za-z0-9]{4}")
+
+internal fun generateShareCode(previous: String = ""): String {
+    val alphabet = "23456789abcdefghjkmnpqrstuvwxyz"
+    val random = SecureRandom()
+    var code: String
+    do {
+        code = buildString {
+            repeat(4) { append(alphabet[random.nextInt(alphabet.length)]) }
+        }
+    } while (code == previous)
+    return code
+}
 
 internal enum class ShareStatus(val label: Int) {
     Active(R.string.share_active), Expired(R.string.share_expired), Failed(R.string.share_failed),
@@ -57,7 +72,7 @@ internal data class ShareRecord(
             val name = sourceHint.trimEnd('/').substringAfterLast('/')
                 .ifBlank { json.optString("name").ifBlank { "百度网盘分享" } }
             val created = json.optLong("ctime", json.optLong("createTime"))
-            val code = json.optString("passwd").takeIf { !json.isNull("passwd") && it.matches(Regex("[A-Za-z0-9]{4}")) }
+            val code = json.optString("passwd").takeIf { !json.isNull("passwd") && shareCodePattern.matches(it) }
             val text = link?.outputUrl(link.code.ifBlank { code.orEmpty() }).orEmpty()
             val ids = json.optJSONArray("fsIds")?.let { values ->
                 (0 until values.length()).map { values.optString(it).toLongOrNull() ?: 0 }.distinct()

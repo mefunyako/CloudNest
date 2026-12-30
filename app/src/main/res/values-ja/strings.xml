@@ -342,6 +342,15 @@
     <string name="share_one_week">7 日</string>
     <string name="share_forever">無期限</string>
     <string name="share_expiration">共有の有効期限</string>
+    <string name="share_code">抽出コード</string>
+    <string name="share_code_random">自動生成</string>
+    <string name="share_custom">カスタム</string>
+    <string name="share_days_hint">365日以内で自由に設定できます</string>
+    <string name="share_days_unit">日</string>
+    <string name="share_days_error">1～365日で入力してください</string>
+    <string name="share_code_hint">英数字4文字を入力</string>
+    <string name="share_code_refresh">再生成</string>
+    <string name="share_code_length">%1$d/4</string>
     <string name="download_enqueued">ダウンロードキューに追加しました</string>
     <string name="download_enqueue_result">%1$d 件を追加しました。%2$d 件の追加に失敗しました。%3$s</string>
     <string name="offline_download">オフラインダウンロード</string>

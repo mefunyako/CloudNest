@@ -334,21 +334,17 @@ internal fun FileBrowser(model: CloudModel, browser: FileBrowserState, onShare: 
                 perform("已删除文件") { model.api.manage(current(), action.command.id, action.files) }
             }, danger = true) },
             dismissButton = { TextButton(onClick = ::close) { Text(stringResource(R.string.cancel)) } })
-        FileCommand.Share -> CloudDialog(onDismissRequest = ::close, title = { Text(stringResource(R.string.share_expiration)) },
-            text = {
-                Column {
-                    listOf(1 to stringResource(R.string.share_one_day), 7 to stringResource(R.string.share_one_week), 0 to stringResource(R.string.share_forever)).forEach { (period, label) ->
-                        ListItem(content = { Text(label) }, modifier = Modifier.clickable {
-                            close()
-                            browser.busy = true
-                            model.action {
-                                try { onShare(model.createShare(action.files, period)); browser.clearSelection() }
-                                finally { browser.busy = false }
-                            }
-                        })
-                    }
+        FileCommand.Share -> CreateShareSheet(action.files, ::close) { period, code ->
+            browser.busy = true
+            model.action {
+                try {
+                    onShare(model.createShare(action.files, period, code))
+                    browser.clearSelection()
+                } finally {
+                    browser.busy = false
                 }
-            }, confirmButton = { TextButton(onClick = ::close) { Text(stringResource(R.string.cancel)) } })
+            }
+        }
         FileCommand.Restore, FileCommand.DeletePermanently, FileCommand.CancelShare -> error("非首页文件操作")
         FileCommand.Info -> FileInfoSheet(model, accountId, action.files, infoCache, ::close, ::navigate)
     }

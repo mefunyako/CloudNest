@@ -349,6 +349,15 @@
     <string name="share_one_week">7 days</string>
     <string name="share_forever">No expiry</string>
     <string name="share_expiration">Share expiration</string>
+    <string name="share_code">Extraction code</string>
+    <string name="share_code_random">Random</string>
+    <string name="share_custom">Custom</string>
+    <string name="share_days_hint">Choose up to 365 days</string>
+    <string name="share_days_unit">days</string>
+    <string name="share_days_error">Enter 1–365 days</string>
+    <string name="share_code_hint">4 letters or digits</string>
+    <string name="share_code_refresh">Regenerate</string>
+    <string name="share_code_length">%1$d/4</string>
     <string name="download_enqueued">Added to the download queue</string>
     <string name="download_enqueue_result">Queued %1$d. Could not add %2$d. %3$s</string>
     <string name="offline_download">Offline downloads</string>

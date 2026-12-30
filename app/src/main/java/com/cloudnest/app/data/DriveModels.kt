@@ -162,7 +162,7 @@ data class ShareLink(val url: HttpUrl, val slug: String, val code: String) {
 
     internal fun outputUrl(password: String = code): String =
         "https://pan.baidu.com/s/${if (url.pathSegments.firstOrNull() == "s") slug else "1$shortCode"}".toHttpUrl().newBuilder().apply {
-            if (password.matches(Regex("[A-Za-z0-9]{4}"))) setQueryParameter("pwd", password)
+            if (shareCodePattern.matches(password)) setQueryParameter("pwd", password)
         }.build().toString()
 
     companion object {
@@ -185,7 +185,7 @@ data class ShareLink(val url: HttpUrl, val slug: String, val code: String) {
                 url.encodedPath in setOf("/share/init", "/netdisk/share") -> url.queryParameter("surl")
                 else -> null
             }?.takeIf(slugPattern::matches) ?: return null
-            val code = url.queryParameter("pwd")?.takeIf { it.length == 4 && it.all { c -> c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' } }
+            val code = url.queryParameter("pwd")?.takeIf(shareCodePattern::matches)
             return ShareLink(url, slug, code ?: pastedCode)
         }
     }
