@@ -23,6 +23,8 @@ import com.cloudnest.app.R
 import com.cloudnest.app.data.BaiduApi
 import com.cloudnest.app.data.DriveFile
 import com.cloudnest.app.data.DriveSession
+import com.cloudnest.app.data.TRANSFER_PROGRESS_INTERVAL_MS
+import com.cloudnest.app.data.UploadChecksums
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -55,7 +57,7 @@ class TransferWorker(context: Context, parameters: WorkerParameters) : Coroutine
                 WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)).build())
     }
     private val speed = TransferSpeed()
-    private var lastProgress = -1000L
+    private var lastProgress = -TRANSFER_PROGRESS_INTERVAL_MS
 
     @Synchronized
     private fun foreground(spec: TransferSpec, done: Long = 0, total: Long = spec.size): ForegroundInfo {
@@ -91,24 +93,13 @@ class TransferWorker(context: Context, parameters: WorkerParameters) : Coroutine
         }
     }
 
-    private suspend fun uploadFile(api: BaiduApi, session: DriveSession, uri: Uri, path: String, staging: File,
+    private suspend fun uploadFile(api: BaiduApi, session: DriveSession, uri: Uri, path: String, sizeHint: Long, staging: File,
         update: suspend (Long, Long) -> Unit,
     ): Long {
         val input = resolver.openInputStream(uri) ?: throw IOException("无法读取本地文件")
-        input.use { source ->
-            staging.outputStream().use { output ->
-                val buffer = ByteArray(128 * 1024)
-                while (true) {
-                    currentCoroutineContext().ensureActive()
-                    val count = source.read(buffer)
-                    if (count < 0) break
-                    output.write(buffer, 0, count)
-                }
-            }
-        }
-        val bytes = staging.length()
-        api.upload(session, staging, path, update)
-        return bytes
+        val checksums = input.use { UploadChecksums.stage(it, staging, sizeHint) }
+        api.upload(session, staging, path, checksums, update)
+        return checksums.size
     }
 
     private suspend fun transfer(spec: TransferSpec, wifi: Network?): Result {
@@ -128,10 +119,10 @@ class TransferWorker(context: Context, parameters: WorkerParameters) : Coroutine
                     val session = api.active(spec.session)
                     if (spec.folder) {
                         FolderUpload(services.transfers.folderUploadJournal(spec)).upload(resolver, api, session, spec,
-                            send = { uri, path, update -> uploadFile(api, session, uri, path, staging, update) },
+                            send = { uri, path, size, update -> uploadFile(api, session, uri, path, size, staging, update) },
                             progress = { done, total -> progress(spec, done, total) })
                     } else {
-                        uploadFile(api, session, spec.source.toUri(), spec.path, staging) { done, total -> progress(spec, done, total) }
+                        uploadFile(api, session, spec.source.toUri(), spec.path, spec.size, staging) { done, total -> progress(spec, done, total) }
                     }
                 } ?: return Result.retry()
                 workDataOf("finished" to System.currentTimeMillis(), "total" to uploaded)

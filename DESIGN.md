@@ -25,7 +25,7 @@ description: Android 界面设计、Compose 组件复用与验收规范
 | `surfaceVariant` | `#F1F1EF` | `#252525` | 浅色设置页底色、进度条轨道等弱强调表面 |
 | `outlineVariant` | `#E4E4E0` | `#353535` | 细边框与分隔线 |
 | `primary` / `onPrimary` | `#2259C5` / `#FFFFFF` | `#A9C5FF` / `#142D58` | 主要按钮、选中导航文字和进度条 |
-| `primaryContainer` / `onPrimaryContainer` | `#DDE9FF` / `#173967` | `#25334A` / `#E0EBFF` | 文件选中背景和强调容器 |
+| `primaryContainer` / `onPrimaryContainer` | `#DDE9FF` / `#173967` | `#25334A` / `#E0EBFF` | 强调容器 |
 | `secondaryContainer` / `onSecondaryContainer` | `#F0F0EE` / `#273D5C` | `#2B2B2B` / `#E1E1E1` | 分段控件的选中底色和选中记录卡片 |
 | `error` / `onError` | `#B62E3A` / `#FFFFFF` | `#FFA8AA` / `#5A111D` | 错误文字和破坏性确认按钮 |
 | `errorContainer` / `onErrorContainer` | `#FFEAED` / `#92212D` | `#502632` / `#FFD9DC` | 破坏性图标按钮 |
@@ -85,12 +85,13 @@ description: Android 界面设计、Compose 组件复用与验收规范
 | --- | --- | --- |
 | 页面标题和右侧操作 | `Header`、`HeaderActionIcon` | 返回、更多和刷新图标使用 36 dp 圆形底板。深色主题为黑底白图标，圆边用 22% 不透明度的白色。浅色主题为白底黑图标，圆边用灰白色 `#E8E8E6`。触控区为 48 dp，图标为 20 dp |
 | 主操作与确认 | `CloudButton`、`TextButton` | 主操作用填充按钮，取消和辅助动作用文字按钮。破坏性确认使用 `CloudButton(danger = true)`，按钮写明具体动作 |
-| 设置页 | `SettingsPageLayout`、`SettingsGroup`、`SettingsLink`、`SettingsChoice`、`SettingsSwitch` | 设置行提供整行触控目标，右侧当前值与左侧名称同字号并使用 `onSurfaceVariant`。设置名称和展开菜单中的所有选项在深色主题用纯白、浅色主题用纯黑。菜单内的勾选图标标明当前选项 |
-| 文件和记录 | `FileListing`、`FileArtwork`、`CompactRecordCard` | 文件列表复用名称、类型、详情和多选行为。紧凑记录保留标题、辅助信息及行尾操作。可重排列表使用稳定的条目键 |
+| 设置页 | `SettingsPageLayout`、`SettingsGroup`、`SettingsLink`、`SettingsChoice`、`SettingsSwitch` | 设置行提供整行触控目标。外观主题和播放设置入口右侧仅显示箭头。应用主题的当前值显示在外观主题子页。设置名称和展开菜单中的选项在深色主题用纯白、浅色主题用纯黑。菜单内的勾选图标标明当前选项 |
+| 文件和记录 | `FileListing`、`FileArtwork`、`CompactRecordCard` | 文件列表复用名称、类型、详情和多选行为。选中文件使用浅蓝灰或深灰的圆角底色，行尾实心圆与勾号随主题反色，未选中时显示灰色空心圆。紧凑记录保留标题、辅助信息及行尾操作。可重排列表使用稳定的条目键 |
 | 菜单和筛选 | `CloudMenu`、`CompactMenuItem`、`PillTabs`、`SegmentedFilters` | 用菜单承载就地命令，用分段组件切换同一区域的视图或筛选。单选项暴露选中语义 |
 | 确认与输入 | `CloudDialog`、`TextDialog`、`CompactDialog` | 文本输入保留字段标签，校验错误放在字段下方。提交期间限制重复操作，关闭和返回行为与当前状态一致 |
-| 底部面板 | `CloudSheet`、`SheetHeading` | 用于文件操作、选择目录等上下文任务。内容为 `LazyColumn` 时使用 `scroll = false`，由列表负责滚动。需要衔接下一步时使用关闭回调 |
-| 批量操作 | `SelectionTitle`、`SelectionActions`、`FileSelectionActions` | 展示选中数量，主壳在多选期间显示批量操作栏。让系统返回先退出选择模式，恢复正常导航 |
+| 底部面板 | `CloudSheet`、`SheetHeading` | 用于文件操作、选择目录等上下文任务。内容为 `LazyColumn` 时使用 `scroll = false`，由列表负责滚动。分享链接和离线任务的保存位置共用 `SaveLocationDialog`。需要衔接下一步时使用关闭回调 |
+| 批量操作 | `SelectionTitle`、`SelectionActions`、`FileSelectionActions` | 展示选中数量，主壳在多选期间显示批量操作栏。首页操作按五列逐行排列。传输、我的分享和回收站的操作横向均分并居中。禁用项的图标和文字随主题变灰。让系统返回先退出选择模式，恢复正常导航 |
+| 传输任务 | `TransferScreen`、`TransferThumbnail` | 进行中与已完成的任务均优先使用缩略图。进行中任务显示进度和传输数据，行尾提供暂停或继续。完成后行尾显示选择圈。日期分组按本地日期显示今天、昨天或月日。下载与上传页签使用纯黑或纯白表示选中，主题色短线宽度为文字的八成 |
 
 组件实现见 [CloudDesign.kt](app/src/main/java/com/cloudnest/app/ui/CloudDesign.kt) · [CloudNest.kt](app/src/main/java/com/cloudnest/app/ui/CloudNest.kt) · [SettingsComponents.kt](app/src/main/java/com/cloudnest/app/ui/SettingsComponents.kt) · [FileCommands.kt](app/src/main/java/com/cloudnest/app/ui/FileCommands.kt)。
 

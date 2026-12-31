@@ -13,6 +13,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.security.MessageDigest
 import java.util.Base64
@@ -48,33 +50,45 @@ internal data class UploadChecksums(
     fun length(index: Int) = minOf(blockSize.toLong(), size - offset(index)).toInt()
 
     companion object {
+        suspend fun stage(input: InputStream, file: File, sizeHint: Long): UploadChecksums {
+            val checksums = file.outputStream().use { output -> hash(input, sizeHint, output) }
+            // Document providers can omit or misreport size. Only rehash if this
+            // changes the block boundaries required by PCS.
+            return if (checksums.blockSize == uploadBlockSize(checksums.size)) checksums else read(file)
+        }
+
         suspend fun read(file: File): UploadChecksums {
             val size = file.length()
-            val blockSize = uploadBlockSize(size)
+            val result = file.inputStream().use { hash(it, size, null) }
+            if (result.size != size) throw IOException("读取本地文件时大小发生变化")
+            return result
+        }
+
+        private suspend fun hash(input: InputStream, sizeHint: Long, output: OutputStream?): UploadChecksums {
+            val blockSize = uploadBlockSize(sizeHint)
             val content = MessageDigest.getInstance("MD5")
             val slice = MessageDigest.getInstance("MD5")
             val block = MessageDigest.getInstance("MD5")
             val blocks = mutableListOf<String>()
             val buffer = ByteArray(IO_BUFFER_BYTES)
-            file.inputStream().use { input ->
-                var remaining = size
-                do {
-                    var inBlock = minOf(remaining, blockSize.toLong()).toInt()
-                    while (inBlock > 0) {
-                        currentCoroutineContext().ensureActive()
-                        val count = input.read(buffer, 0, minOf(inBlock, buffer.size))
-                        if (count < 0) throw IOException("读取本地文件时大小发生变化")
-                        val inSlice = (256 * 1024 - (size - remaining)).coerceIn(0, count.toLong()).toInt()
-                        slice.update(buffer, 0, inSlice)
-                        content.update(buffer, 0, count)
-                        block.update(buffer, 0, count)
-                        inBlock -= count
-                        remaining -= count
-                    }
+            var size = 0L
+            var inBlock = 0
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val count = input.read(buffer, 0, minOf(buffer.size, blockSize - inBlock))
+                if (count < 0) break
+                output?.write(buffer, 0, count)
+                if (size < 256 * 1024) slice.update(buffer, 0, minOf(count, 256 * 1024 - size.toInt()))
+                content.update(buffer, 0, count)
+                block.update(buffer, 0, count)
+                size += count
+                inBlock += count
+                if (inBlock == blockSize) {
                     blocks.add(block.digest().hex())
-                } while (remaining > 0)
-                if (input.read() != -1) throw IOException("读取本地文件时大小发生变化")
+                    inBlock = 0
+                }
             }
+            if (inBlock > 0 || size == 0L) blocks.add(block.digest().hex())
             return UploadChecksums(size, blockSize, content.digest().hex(), slice.digest().hex(), blocks)
         }
     }
@@ -113,7 +127,10 @@ internal fun pcsRapidSample(file: File, checksums: UploadChecksums, uk: Long, ti
         "data_length" to sample.size.toString(), "data_content" to Base64.getEncoder().withoutPadding().encodeToString(sample))
 }
 
-internal fun uploadBlockBody(file: File, offset: Long, length: Int) = object : RequestBody() {
+internal fun uploadBlockBody(file: File, offset: Long, length: Int, onBytes: (Int) -> Unit = {}) = object : RequestBody() {
+    // OkHttp and retryUploadPart may replay the same body.
+    private var reported = 0
+
     override fun contentType() = uploadBinary
     override fun contentLength() = length.toLong()
 
@@ -127,6 +144,11 @@ internal fun uploadBlockBody(file: File, offset: Long, length: Int) = object : R
                 source.readFully(buffer, 0, count)
                 sink.write(buffer, 0, count)
                 remaining -= count
+                val written = length - remaining
+                if (written > reported) {
+                    onBytes(written - reported)
+                    reported = written
+                }
             }
         }
     }
@@ -134,7 +156,7 @@ internal fun uploadBlockBody(file: File, offset: Long, length: Int) = object : R
 
 internal suspend fun uploadParts(parts: List<Int>, size: Long, send: suspend (Int) -> Unit) = coroutineScope {
     val workers = when {
-        size <= 100_000_000L -> 1
+        size < 8L * MIB -> 1
         size <= 500_000_000L -> 2
         else -> 3
     }

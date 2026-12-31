@@ -90,7 +90,10 @@
     <string name="avatar">头像</string>
     <string name="signed_out">未登录</string>
     <string name="baidu_account">百度网盘账号</string>
-    <string name="vip_regular">普通用户</string>
+    <string name="vip_regular">普通会员</string>
+    <string name="vip_label">VIP</string>
+    <string name="svip_label">SVIP</string>
+    <string name="svip_level">SVIP %1$d</string>
     <string name="vip_unavailable">会员状态暂不可用</string>
     <string name="switch_account">切换账号</string>
     <string name="account_login_password">账号密码登录</string>
@@ -170,6 +173,8 @@
     <string name="no_completed_downloads">暂无已完成的下载</string>
     <string name="no_failed_tasks">暂无失败任务</string>
     <string name="date_unknown">日期未知</string>
+    <string name="transfer_today">今天</string>
+    <string name="transfer_yesterday">昨天</string>
     <string name="paused_upload_restarts">已暂停 · 继续时将重新上传</string>
     <string name="paused">已暂停</string>
     <string name="transfer_failed">传输失败</string>
@@ -180,6 +185,7 @@
     <string name="waiting_transfer">等待传输</string>
     <string name="size_unknown">大小未知</string>
     <string name="resume">继续</string>
+    <string name="transfer_task_actions">任务操作</string>
     <string name="pause">暂停</string>
     <string name="retry">重试</string>
     <plurals name="items_not_deleted">
@@ -187,8 +193,8 @@
     </plurals>
     <string name="cannot_open_download_location">此设备无法打开下载位置</string>
     <string name="cannot_open_in_directory">无法打开文件，请在 %1$s 中检查</string>
-    <string name="transfer_speed">%1$s/秒</string>
-    <string name="transfer_time_left">剩余 %1$s</string>
+    <string name="transfer_speed" translatable="false">%1$s/s</string>
+    <string name="transfer_time_estimate">约 %1$s</string>
     <string name="bytes_transferred">已传输 %1$s</string>
     <string name="deselect_item">取消选择 %1$s</string>
     <string name="select_item">选择 %1$s</string>
@@ -344,21 +350,20 @@
     <string name="share_forever">永久</string>
     <string name="share_expiration">分享有效期</string>
     <string name="share_code">提取码</string>
-    <string name="share_code_random">随机生成</string>
     <string name="share_custom">自定义</string>
     <string name="share_days_hint">可设定 365 天内任意有效期</string>
     <string name="share_days_unit">天</string>
     <string name="share_days_error">请输入 1～365 天</string>
     <string name="share_code_hint">输入 4 位字母或数字</string>
     <string name="share_code_refresh">换一个</string>
-    <string name="share_code_length">%1$d/4</string>
+    <string name="share_multiple_name">%1$s 等 %2$d 项</string>
+    <string name="share_items_count">共 %1$d 项</string>
     <string name="download_enqueued">已加入下载队列</string>
     <string name="download_enqueue_result">已加入 %1$d 项，%2$d 项添加失败。%3$s</string>
     <string name="offline_download">离线下载</string>
     <string name="offline_refresh">刷新离线任务</string>
     <string name="offline_add">新建离线任务</string>
     <string name="offline_empty_help">添加链接，百度网盘会将文件保存到你选择的网盘文件夹。</string>
-    <string name="offline_choose_folder">保存到网盘文件夹</string>
     <string name="offline_source">下载链接</string>
     <string name="offline_source_hint">支持HTTP、HTTPS、FTP、磁力链和电驴链接，换行可添加多个。</string>
     <string name="offline_submit">提交任务</string>
@@ -377,7 +382,7 @@
     <string name="offline_location_unavailable">百度未返回任务的保存位置</string>
     <string name="offline_link_unavailable">百度未返回该任务的源链接</string>
     <string name="offline_filter_running">正在下载</string>
-    <string name="offline_save_to">保存到</string>
+    <string name="save_to">保存到</string>
     <string name="offline_invalid_line">第 %1$d 行不是有效的下载链接。</string>
     <string name="offline_batch_submitted">已提交 %1$d 个离线任务</string>
     <string name="offline_batch_partial">已提交 %1$d 项，%2$d 项未提交。%3$s</string>

@@ -1,7 +1,9 @@
 package com.cloudnest.app.ui
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
@@ -12,17 +14,26 @@ import android.text.format.DateUtils
 import android.text.format.DateFormat
 import androidx.core.net.toUri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.ui.res.stringResource
@@ -34,28 +45,33 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.work.WorkInfo
 import com.cloudnest.app.R
 import com.cloudnest.app.CloudModel
-import com.cloudnest.app.data.fileKind
 import com.cloudnest.app.data.parentPath
 import com.cloudnest.app.transfer.LocalDownload
-import com.cloudnest.app.transfer.TRANSFER_SPEED_WINDOW_MS
+import com.cloudnest.app.transfer.TRANSFER_SPEED_STALE_MS
 import com.cloudnest.app.transfer.TransferItem
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -112,6 +128,7 @@ internal fun TransferScreen(model: CloudModel, transfers: List<TransferItem>, se
     var uploadFilter by rememberSaveable { mutableIntStateOf(0) }
     val filters = TransferFilter.entries
     val active = LocalPageActive.current
+    val calendar = transferCalendar(active)
     val resources = LocalResources.current
     val selecting = selection.active
     val account = model.session?.id
@@ -138,18 +155,7 @@ internal fun TransferScreen(model: CloudModel, transfers: List<TransferItem>, se
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = CloudSpacing.gutter).padding(bottom = 10.dp),
             contentAlignment = Alignment.Center) {
-            PrimaryTabRow(direction, Modifier.widthIn(max = 340.dp).fillMaxWidth(),
-                containerColor = Color.Transparent, divider = {}) {
-                listOf(stringResource(R.string.download), stringResource(R.string.upload)).forEachIndexed { index, label ->
-                    Tab(selected = index == direction, onClick = { direction = index }, enabled = !selecting,
-                        selectedContentColor = MaterialTheme.colorScheme.primary,
-                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        text = {
-                            Text(label, style = MaterialTheme.typography.titleSmall,
-                                fontWeight = if (index == direction) FontWeight.Bold else FontWeight.Normal)
-                        })
-                }
-            }
+            TransferDirectionTabs(direction, enabled = !selecting) { direction = it }
         }
         SlidingPages(direction, Modifier.weight(1f).fillMaxWidth(), CloudMotion.section) { page ->
             val upload = page == 1
@@ -163,8 +169,8 @@ internal fun TransferScreen(model: CloudModel, transfers: List<TransferItem>, se
                 }
                 TransferQueueToolbar(model, upload, group[TransferFilter.Active], enabled = !selecting)
                 key(filter) {
-                    TransferList(model, filter, upload, group[filter], selection, !cancelling, { pendingCancel = it }, openDriveLocation,
-                        Modifier.weight(1f))
+                    TransferList(model, filter, upload, group[filter], calendar, selection, !cancelling,
+                        { pendingCancel = it }, openDriveLocation, Modifier.weight(1f))
                 }
             }
         }
@@ -215,19 +221,57 @@ internal fun TransferScreen(model: CloudModel, transfers: List<TransferItem>, se
         val title = if (direction == 0) R.string.delete_download_records else R.string.delete_upload_records
         CloudDialog(onDismissRequest = close, title = { Text(stringResource(title)) },
             text = {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier
-                    .toggleable(removeLocal, role = Role.Checkbox, onValueChange = { removeLocal = it })
-                    .heightIn(min = CloudSpacing.touch), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Checkbox(removeLocal, onCheckedChange = null)
-                    val hasFolderUpload = direction == 1 && uploads.items.any { it.spec.id in selected && it.spec.folder }
-                    Text(if (hasFolderUpload) stringResource(R.string.delete_local_folders) else stringResource(R.string.delete_local_files))
-                }
+                val hasFolderUpload = direction == 1 && uploads.items.any { it.spec.id in selected && it.spec.folder }
+                DeleteLocalOption(stringResource(if (hasFolderUpload) R.string.delete_local_folders else R.string.delete_local_files),
+                    removeLocal) { removeLocal = it }
             },
             confirmButton = {
                 CloudButton(stringResource(R.string.confirm), ::delete, enabled = selected.isNotEmpty(), danger = true)
             },
             dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.cancel)) } },
         )
+    }
+}
+
+@Composable
+private fun TransferDirectionTabs(direction: Int, enabled: Boolean, onSelect: (Int) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val dimmed = colors.onSurfaceVariant.copy(alpha = if (colors.usesDarkSurfaces) 0.66f else 0.85f)
+    Row(Modifier.widthIn(max = 340.dp).fillMaxWidth().selectableGroup()) {
+        listOf(stringResource(R.string.download), stringResource(R.string.upload)).forEachIndexed { index, label ->
+            val selected = index == direction
+            val tone by animateColorAsState(if (selected) colors.neutralContentColor else dimmed,
+                CloudMotion.tween(CloudMotion.control), label = "传输页签文字")
+            Box(Modifier.weight(1f).heightIn(min = CloudSpacing.touch)
+                .selectable(selected, interactionSource = null, indication = null, enabled = enabled, role = Role.Tab,
+                    onClick = { onSelect(index) }), contentAlignment = Alignment.Center) {
+                Column(Modifier.width(IntrinsicSize.Max).padding(top = 7.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(label, style = MaterialTheme.typography.titleSmall, color = tone,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+                    Box(Modifier.fillMaxWidth(0.8f).height(3.dp)
+                        .background(if (selected) colors.primary else Color.Transparent, CircleShape))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeleteLocalOption(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Row(Modifier.heightIn(min = CloudSpacing.touch)
+            .toggleable(checked, interactionSource = interaction, indication = null, role = Role.Checkbox, onValueChange = onChange),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(Modifier.size(36.dp).clip(CircleShape).indication(interaction, ripple(bounded = false, radius = 18.dp)),
+                contentAlignment = Alignment.Center) {
+                Icon(if (checked) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked, null,
+                    Modifier.size(22.dp), tint = if (checked) colors.primary else colors.outline)
+            }
+            Text(label)
+        }
     }
 }
 
@@ -248,8 +292,8 @@ private fun TransferQueueToolbar(model: CloudModel, upload: Boolean, queue: List
     val account = model.session?.id
     val canPause = queue.any { !it.paused }
     var changing by remember(account) { mutableStateOf(false) }
-    FlowRow(Modifier.fillMaxWidth().padding(horizontal = CloudSpacing.gutter),
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), itemVerticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = CloudSpacing.gutter),
+        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         TransferLimitMenu(model, upload, enabled)
         TextButton(onClick = {
             val session = account ?: return@TextButton
@@ -271,7 +315,7 @@ private fun TransferQueueToolbar(model: CloudModel, upload: Boolean, queue: List
 }
 
 @Composable
-private fun TransferList(model: CloudModel, filter: TransferFilter, upload: Boolean, items: List<TransferItem>,
+private fun TransferList(model: CloudModel, filter: TransferFilter, upload: Boolean, items: List<TransferItem>, calendar: ZonedDateTime,
     selection: TransferSelection, actionsEnabled: Boolean, onCancel: (TransferItem) -> Unit,
     openDriveLocation: (String) -> Unit, modifier: Modifier,
 ) {
@@ -297,8 +341,28 @@ private fun TransferList(model: CloudModel, filter: TransferFilter, upload: Bool
     }
 
     val ids = remember(items) { items.map { it.spec.id } }
+    val positions = remember(ids) { ids.withIndex().associate { it.value to it.index } }
     val state = rememberLazyListState()
-    val listModifier = modifier.fillMaxSize().selectionDrag(state, ids, active && !selection.active, selection::select)
+    val actionEdge = with(LocalDensity.current) { (CloudSpacing.gutter + CloudSpacing.touch + 2.dp).toPx() }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val listModifier = modifier.fillMaxSize().selectionDrag(state, ids, active && !selection.active,
+        selectRange = { anchor, end -> selection.select(ids.subList(minOf(anchor, end), maxOf(anchor, end) + 1).toSet()) },
+        itemAt = { point ->
+            val layout = state.layoutInfo
+            val y = point.y + layout.viewportStartOffset
+            val entry = layout.visibleItemsInfo.firstOrNull { y >= it.offset && y < it.offset + it.size }
+            val index = (entry?.key as? String)?.let(positions::get)
+            val endDistance = if (rtl) point.x else layout.viewportSize.width - point.x
+            // The unfinished task's action button has its own long-press menu.
+            index?.takeUnless { items[it].state != WorkInfo.State.SUCCEEDED && endDistance <= actionEdge }
+        })
+    val session = model.session
+    val today = calendar.toLocalDate()
+    val groups = remember(items, calendar.zone) {
+        items.groupBy { item ->
+            item.dateTime.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).atZone(calendar.zone).toLocalDate() }
+        }
+    }
     LazyColumn(listModifier, state,
         contentPadding = PaddingValues(start = CloudSpacing.gutter, end = CloudSpacing.gutter,
             top = 2.dp, bottom = 8.dp + LocalBottomClearance.current),
@@ -311,15 +375,10 @@ private fun TransferList(model: CloudModel, filter: TransferFilter, upload: Bool
                 TransferFilter.Completed -> if (upload) stringResource(R.string.no_completed_uploads) else stringResource(R.string.no_completed_downloads)
                 TransferFilter.Failed -> stringResource(R.string.no_failed_tasks)
             }
-            EmptyState(title, null, if (upload) Icons.Outlined.FileUpload else Icons.Outlined.FileDownload,
-                Modifier.fillParentMaxHeight())
-        }
-        val zone = ZoneId.systemDefault()
-        val groups = items.groupBy { item ->
-            item.dateTime.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+            TransferEmptyState(title, Modifier.fillParentMaxHeight())
         }
         groups.forEach { (date, entries) ->
-            item(key = "date:$date") { SectionTitle(transferDate(date), Modifier.padding(start = 4.dp)) }
+            item(key = "date:$date") { SectionTitle(transferSectionDate(date, today), Modifier.padding(start = 4.dp)) }
             items(entries, key = { it.spec.id }) { item ->
                 val local = localDownloads[item.local]
                 val directory = local?.directory?.ifBlank { null } ?: item.localFolder ?: item.spec.downloadDirectory
@@ -349,10 +408,52 @@ private fun TransferList(model: CloudModel, filter: TransferFilter, upload: Bool
                             model.showError(resources.getString(R.string.cannot_open_download_location))
                         }
                     },
-                )
+                ) { artworkModifier -> TransferThumbnail(item, model.api, session, artworkModifier) }
             }
         }
     }
+}
+
+@Composable
+private fun TransferEmptyState(title: String, modifier: Modifier = Modifier) {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.52f)
+    Column(
+        modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(painterResource(R.drawable.ic_transfer_custom), title, Modifier.size(64.dp), tint = color)
+        Spacer(Modifier.height(10.dp))
+        Text(title, style = MaterialTheme.typography.bodyMedium, color = color)
+    }
+}
+
+@Composable
+private fun transferCalendar(active: Boolean): ZonedDateTime {
+    val context = LocalContext.current
+    var now by remember { mutableStateOf(ZonedDateTime.now()) }
+    LifecycleResumeEffect(context, active) {
+        val receiver = if (active) object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) { now = ZonedDateTime.now() }
+        } else null
+        if (receiver != null) {
+            val filter = IntentFilter(Intent.ACTION_DATE_CHANGED).apply {
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            }
+            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            now = ZonedDateTime.now()
+        }
+        onPauseOrDispose { if (receiver != null) context.unregisterReceiver(receiver) }
+    }
+    return now
+}
+
+@Composable
+private fun transferSectionDate(date: LocalDate?, today: LocalDate): String = when (date) {
+    today -> stringResource(R.string.transfer_today)
+    today.minusDays(1) -> stringResource(R.string.transfer_yesterday)
+    else -> transferDate(date)
 }
 
 @Composable
@@ -378,45 +479,39 @@ private fun openDownloadLocation(context: Context, directory: String, volume: St
 private fun TransferCard(item: TransferItem, date: LocalDate?, directory: String, missingLocal: Boolean,
     selecting: Boolean, selected: Boolean, actionsEnabled: Boolean, onSelect: () -> Unit, onPause: () -> Unit,
     onResume: () -> Unit, onCancel: () -> Unit, onRetry: () -> Unit, onOpen: () -> Unit, onLocation: () -> Unit,
+    artwork: @Composable (Modifier) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val completed = item.state == WorkInfo.State.SUCCEEDED
+    val selectionLabel = stringResource(if (selected) R.string.deselect_item else R.string.select_item, item.spec.name)
+    val selectRow = if (selecting) Modifier.toggleable(selected, role = Role.Checkbox, onValueChange = { onSelect() })
+        else Modifier.semantics { onLongClick(label = selectionLabel) { onSelect(); true } }
+    Surface(shape = MaterialTheme.shapes.medium, color = if (selected) colors.secondaryContainer else colors.surface,
+        border = BorderStroke(1.dp, if (selected) colors.primary.copy(alpha = 0.32f) else colors.outlineVariant)) {
+        val row = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).then(selectRow)
+            .padding(start = 10.dp, top = 5.dp, bottom = 5.dp, end = 2.dp)
+        if (completed) {
+            CompletedTransferRow(item, date, directory, missingLocal, selecting, onOpen, onLocation, row, artwork) {
+                ListSelectionControl(selected, selecting, selectionLabel, onSelect = onSelect)
+            }
+        } else {
+            UnfinishedTransferRow(item, actionsEnabled && !selecting, onPause, onResume, onCancel, onRetry, onLocation,
+                row, artwork)
+        }
+    }
+}
+
+@Composable
+private fun CompletedTransferRow(item: TransferItem, date: LocalDate?, directory: String, missingLocal: Boolean,
+    selecting: Boolean, onOpen: () -> Unit, onLocation: () -> Unit, modifier: Modifier,
+    artwork: @Composable (Modifier) -> Unit, selectionControl: @Composable () -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val colors = MaterialTheme.colorScheme
-    val active = item.state?.isFinished != true
     val upload = item.spec.upload
-    val failed = item.state == WorkInfo.State.FAILED
-    val completed = item.state == WorkInfo.State.SUCCEEDED
-    val status = when {
-        item.paused && upload && !item.spec.folder -> stringResource(R.string.paused_upload_restarts)
-        item.paused -> stringResource(R.string.paused)
-        failed -> stringResource(R.string.transfer_failed)
-        completed -> null
-        item.running -> if (upload) stringResource(R.string.uploading) else stringResource(R.string.downloading)
-        item.waitingForWifi -> stringResource(R.string.waiting_wifi)
-        else -> stringResource(R.string.waiting_transfer)
-    }
-    val statusColor = when {
-        failed -> colors.error
-        item.running -> colors.primary
-        else -> colors.onSurfaceVariant
-    }
-    val speed = transferSpeed(item)
-    val remainingSeconds = if (speed > 0 && item.total > item.done) (item.total - item.done) / speed else 0L
-    fun size(bytes: Long) = formatByteSize(bytes, locale)
-    val statusText = if (speed > 0) {
-        listOfNotNull(status, stringResource(R.string.transfer_speed, size(speed)),
-            stringResource(R.string.transfer_time_left, DateUtils.formatElapsedTime(remainingSeconds))
-                .takeIf { remainingSeconds > 0 }).joinToString(" · ")
-    } else status
-    val byteLabel = when {
-        active && item.total >= 0 -> "${size(item.done.coerceAtLeast(0))} / ${size(item.total)}"
-        active && item.done > 0 -> stringResource(R.string.bytes_transferred, size(item.done))
-        item.total >= 0 -> size(item.total)
-        else -> stringResource(R.string.size_unknown)
-    }
-    val selectionLabel = stringResource(if (selected) R.string.deselect_item else R.string.select_item, item.spec.name)
-    val selectRow = if (selecting) Modifier.toggleable(selected, role = Role.Checkbox, onValueChange = { onSelect() }) else Modifier
+    val byteLabel = if (item.total >= 0) formatByteSize(item.total, locale) else stringResource(R.string.size_unknown)
     val nameScroll = rememberScrollState()
-    val canOpen = !selecting && completed && (item.local != null || item.localFolder != null) && !missingLocal
+    val canOpen = !selecting && (item.local != null || item.localFolder != null) && !missingLocal
     val openName = if (canOpen) Modifier.clickable(role = Role.Button, onClickLabel = stringResource(R.string.open_file), onClick = onOpen)
         else Modifier
     val nameStatus = if (missingLocal) {
@@ -425,71 +520,125 @@ private fun TransferCard(item: TransferItem, date: LocalDate?, directory: String
     } else Modifier
     val folder = (if (upload) parentPath(item.spec.path) else directory).trimEnd('/').substringAfterLast('/')
         .ifBlank { if (upload) stringResource(R.string.root_folder) else stringResource(R.string.download) }
-    Surface(shape = MaterialTheme.shapes.medium, color = if (selected) colors.secondaryContainer else colors.surface,
-        border = BorderStroke(1.dp, if (selected) colors.primary.copy(alpha = 0.32f) else colors.outlineVariant)) {
-        Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).then(selectRow)
-            .padding(start = 10.dp, top = 5.dp, bottom = 5.dp, end = 2.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                FileArtwork(item.spec.name, fileKind(item.spec.name, item.spec.folder), Modifier.size(32.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Box(Modifier.fillMaxWidth().then(openName).horizontalScroll(nameScroll, enabled = nameScroll.maxValue > 0)) {
-                        Text(item.spec.name, nameStatus, style = MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false,
-                            textDecoration = if (missingLocal) TextDecoration.LineThrough else null)
-                    }
-                    BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val iconWidth = if (selecting) 0.dp else 13.dp
-                        val locationLabelWidth = (maxWidth * 0.57f - iconWidth).coerceAtLeast(0.dp)
-                        val label = stringResource(if (upload) R.string.upload_destination else R.string.download_destination, folder)
-                        val openLocationLabel = stringResource(if (upload) R.string.open_cloud_folder else R.string.open_download_folder)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text("$byteLabel · ${transferDate(date)}", Modifier.weight(1f, fill = false),
-                                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val locationAction = if (selecting) Modifier else Modifier.clip(MaterialTheme.shapes.extraSmall)
-                                .clickable(role = Role.Button, onClickLabel = openLocationLabel, onClick = onLocation)
-                            Row(locationAction.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                                val tint = colors.onSurfaceVariant
-                                Text(label, Modifier.widthIn(max = locationLabelWidth), color = tint,
-                                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (!selecting) Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null,
-                                    Modifier.size(iconWidth), tint = tint)
-                            }
-                        }
-                    }
-                }
-                ListSelectionControl(selected, selecting, selectionLabel, onSelect = onSelect)
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+        artwork(Modifier.size(32.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Box(Modifier.fillMaxWidth().then(openName).horizontalScroll(nameScroll, enabled = nameScroll.maxValue > 0)) {
+                Text(item.spec.name, nameStatus, style = MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false,
+                    textDecoration = if (missingLocal) TextDecoration.LineThrough else null)
             }
-            if (statusText != null) Row(Modifier.fillMaxWidth().padding(start = 39.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(bottom = 3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(statusText, style = MaterialTheme.typography.labelMedium, color = statusColor)
-                    if (active && item.total > 0) CloudProgress((item.done.toDouble() / item.total).toFloat())
-                    else if (item.running) LinearProgressIndicator(Modifier.fillMaxWidth().height(5.dp),
-                        color = colors.primary, trackColor = colors.surfaceVariant, gapSize = 0.dp)
-                    if (failed) Text(item.error, style = MaterialTheme.typography.bodySmall, color = colors.error)
-                }
-                if (!selecting && active) {
-                    TransferTaskButton(if (item.paused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
-                        if (item.paused) stringResource(R.string.resume) else stringResource(R.string.pause), actionsEnabled, if (item.paused) onResume else onPause)
-                    TransferTaskButton(Icons.Outlined.Close, stringResource(if (upload) R.string.cancel_upload else R.string.cancel_download),
-                        actionsEnabled, onCancel)
-                } else if (!selecting && failed) {
-                    TextButton(onClick = onRetry, enabled = actionsEnabled, modifier = Modifier.heightIn(min = CloudSpacing.touch),
-                        contentPadding = PaddingValues(horizontal = 8.dp)) {
-                        Icon(Icons.Outlined.Refresh, null, Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.retry))
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val iconWidth = if (selecting) 0.dp else 13.dp
+                val locationLabelWidth = (maxWidth * 0.57f - iconWidth).coerceAtLeast(0.dp)
+                val label = stringResource(if (upload) R.string.upload_destination else R.string.download_destination, folder)
+                val openLocationLabel = stringResource(if (upload) R.string.open_cloud_folder else R.string.open_download_folder)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("$byteLabel · ${transferDate(date)}", Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val locationAction = if (selecting) Modifier else Modifier.clip(MaterialTheme.shapes.extraSmall)
+                        .clickable(role = Role.Button, onClickLabel = openLocationLabel, onClick = onLocation)
+                    Row(locationAction.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val tint = colors.onSurfaceVariant
+                        Text(label, Modifier.widthIn(max = locationLabelWidth), color = tint,
+                            style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (!selecting) Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(iconWidth), tint = tint)
                     }
                 }
             }
         }
+        selectionControl()
     }
 }
 
 @Composable
-private fun TransferTaskButton(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(CloudSpacing.touch),
-        colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.primary)) {
-        Icon(icon, label, Modifier.size(21.dp))
+private fun UnfinishedTransferRow(item: TransferItem, enabled: Boolean, onPause: () -> Unit, onResume: () -> Unit,
+    onCancel: () -> Unit, onRetry: () -> Unit, onLocation: () -> Unit, modifier: Modifier,
+    artwork: @Composable (Modifier) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val locale = LocalConfiguration.current.locales[0]
+    val upload = item.spec.upload
+    val failed = item.state == WorkInfo.State.FAILED
+    val speed = transferSpeed(item)
+    val size = when {
+        item.total >= 0 -> formatByteSize(item.total, locale)
+        item.done > 0 -> stringResource(R.string.bytes_transferred, formatByteSize(item.done, locale))
+        else -> stringResource(R.string.size_unknown)
+    }
+    val detail = when {
+        failed -> stringResource(R.string.transfer_failed)
+        item.paused && upload && !item.spec.folder -> stringResource(R.string.paused_upload_restarts)
+        item.paused -> stringResource(R.string.paused)
+        item.running && speed > 0 && item.total > item.done -> {
+            val seconds = (item.total - item.done.coerceAtLeast(0) - 1) / speed + 1
+            stringResource(R.string.transfer_time_estimate, DateUtils.formatElapsedTime(seconds))
+        }
+        item.running -> stringResource(if (upload) R.string.uploading else R.string.downloading)
+        item.waitingForWifi -> stringResource(R.string.waiting_wifi)
+        else -> stringResource(R.string.waiting_transfer)
+    }
+    Row(modifier.padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        artwork(Modifier.size(40.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(item.spec.name, style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
+            if (!failed) {
+                if (item.total > 0 || !item.running) {
+                    val progress = if (item.total > 0) (item.done.toDouble() / item.total).toFloat() else 0f
+                    CloudProgress(progress)
+                } else LinearProgressIndicator(Modifier.fillMaxWidth().height(5.dp),
+                    color = colors.primary, trackColor = colors.surfaceVariant, gapSize = 0.dp)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("$size / $detail", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                    color = if (failed) colors.error else colors.onSurfaceVariant, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis)
+                if (speed > 0) Text(stringResource(R.string.transfer_speed, formatByteSize(speed, locale)),
+                    style = MaterialTheme.typography.labelMedium, color = colors.primary, maxLines = 1)
+            }
+            if (failed) Text(item.error, style = MaterialTheme.typography.bodySmall, color = colors.error)
+        }
+        val icon = when {
+            failed -> Icons.Outlined.Refresh
+            !item.paused -> Icons.Outlined.Pause
+            upload -> Icons.Outlined.FileUpload
+            else -> Icons.Outlined.FileDownload
+        }
+        val label = stringResource(when {
+            failed -> R.string.retry
+            item.paused -> R.string.resume
+            else -> R.string.pause
+        })
+        val action = when {
+            failed -> onRetry
+            item.paused -> onResume
+            else -> onPause
+        }
+        TransferTaskButton(icon, label, enabled, upload, canCancel = !failed, action, onLocation, onCancel)
+    }
+}
+
+@Composable
+private fun TransferTaskButton(icon: ImageVector, label: String, enabled: Boolean, upload: Boolean,
+    canCancel: Boolean, onClick: () -> Unit, onLocation: () -> Unit, onCancel: () -> Unit,
+) {
+    var expanded by remember(enabled) { mutableStateOf(false) }
+    val color = MaterialTheme.colorScheme.primary.copy(alpha = if (enabled) 1f else 0.38f)
+    val more = stringResource(R.string.transfer_task_actions)
+    Box {
+        Box(Modifier.size(CloudSpacing.touch).clip(CircleShape)
+            .combinedClickable(enabled = enabled, role = Role.Button, onClick = onClick,
+                onLongClickLabel = more, onLongClick = { expanded = true }), contentAlignment = Alignment.Center) {
+            Icon(icon, label, Modifier.size(21.dp), tint = color)
+        }
+        CloudMenu(expanded && enabled, { expanded = false }) {
+            CompactMenuItem(stringResource(if (upload) R.string.open_cloud_folder else R.string.open_download_folder),
+                onClick = { expanded = false; onLocation() })
+            if (canCancel) CompactMenuItem(stringResource(if (upload) R.string.cancel_upload else R.string.cancel_download),
+                onClick = { expanded = false; onCancel() }, ink = MaterialTheme.colorScheme.error)
+        }
     }
 }
 
@@ -498,11 +647,11 @@ private fun transferSpeed(item: TransferItem): Long {
     var speed by remember(item.work?.id, item.running) { mutableLongStateOf(0) }
     LaunchedEffect(item.work?.id, item.running, item.speedSampleTime, item.bytesPerSecond) {
         val age = SystemClock.elapsedRealtime() - item.speedSampleTime
-        speed = if (item.running && item.speedSampleTime >= 0 && age in 0L until TRANSFER_SPEED_WINDOW_MS) {
+        speed = if (item.running && item.speedSampleTime >= 0 && age in 0L until TRANSFER_SPEED_STALE_MS) {
             item.bytesPerSecond
         } else 0L
         if (speed > 0) {
-            delay(TRANSFER_SPEED_WINDOW_MS - age)
+            delay(TRANSFER_SPEED_STALE_MS - age)
             speed = 0
         }
     }

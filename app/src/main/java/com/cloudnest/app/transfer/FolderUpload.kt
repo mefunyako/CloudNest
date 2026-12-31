@@ -75,7 +75,7 @@ internal class FolderUpload(private val journal: File) {
     }
 
     suspend fun upload(resolver: ContentResolver, api: BaiduApi, session: DriveSession, spec: TransferSpec,
-        send: suspend (Uri, String, suspend (Long, Long) -> Unit) -> Long,
+        send: suspend (Uri, String, Long, suspend (Long, Long) -> Unit) -> Long,
         progress: suspend (Long, Long) -> Unit,
     ): Long {
         val tree = spec.source.toUri()
@@ -99,7 +99,7 @@ internal class FolderUpload(private val journal: File) {
                     previous.getLong("bytes")
                 } else {
                     val uri = DocumentsContract.buildDocumentUriUsingTree(tree, entry.id)
-                    val bytes = send(uri, entry.path) { partial, _ -> progress(done + partial, total) }
+                    val bytes = send(uri, entry.path, entry.size) { partial, _ -> progress(done + partial, total) }
                     currentCoroutineContext().ensureActive()
                     val record = JSONObject().put("path", entry.path).put("revision", entry.revision).put("bytes", bytes)
                     val stream = checkpoint.startWrite()

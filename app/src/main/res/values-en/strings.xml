@@ -90,6 +90,9 @@
     <string name="signed_out">Signed out</string>
     <string name="baidu_account">Baidu Netdisk account</string>
     <string name="vip_regular">Standard account</string>
+    <string name="vip_label">VIP</string>
+    <string name="svip_label">SVIP</string>
+    <string name="svip_level">SVIP %1$d</string>
     <string name="vip_unavailable">Membership status unavailable</string>
     <string name="switch_account">Switch account</string>
     <string name="account_login_password">Password sign-in</string>
@@ -169,6 +172,8 @@
     <string name="no_completed_downloads">No completed downloads</string>
     <string name="no_failed_tasks">No failed transfers</string>
     <string name="date_unknown">Unknown date</string>
+    <string name="transfer_today">Today</string>
+    <string name="transfer_yesterday">Yesterday</string>
     <string name="paused_upload_restarts">Paused · Upload restarts on resume</string>
     <string name="paused">Paused</string>
     <string name="transfer_failed">Transfer failed</string>
@@ -179,6 +184,7 @@
     <string name="waiting_transfer">Waiting to transfer</string>
     <string name="size_unknown">Unknown size</string>
     <string name="resume">Resume</string>
+    <string name="transfer_task_actions">Transfer actions</string>
     <string name="pause">Pause</string>
     <string name="retry">Retry</string>
     <plurals name="items_not_deleted">
@@ -187,8 +193,7 @@
     </plurals>
     <string name="cannot_open_download_location">This device cannot open the download folder</string>
     <string name="cannot_open_in_directory">Could not open the file. Check %1$s.</string>
-    <string name="transfer_speed">%1$s/s</string>
-    <string name="transfer_time_left">%1$s left</string>
+    <string name="transfer_time_estimate">About %1$s</string>
     <string name="bytes_transferred">%1$s transferred</string>
     <string name="deselect_item">Deselect %1$s</string>
     <string name="select_item">Select %1$s</string>
@@ -350,21 +355,20 @@
     <string name="share_forever">No expiry</string>
     <string name="share_expiration">Share expiration</string>
     <string name="share_code">Extraction code</string>
-    <string name="share_code_random">Random</string>
     <string name="share_custom">Custom</string>
     <string name="share_days_hint">Choose up to 365 days</string>
     <string name="share_days_unit">days</string>
     <string name="share_days_error">Enter 1–365 days</string>
     <string name="share_code_hint">4 letters or digits</string>
     <string name="share_code_refresh">Regenerate</string>
-    <string name="share_code_length">%1$d/4</string>
+    <string name="share_multiple_name">%1$s and %2$d more items</string>
+    <string name="share_items_count">%1$d items total</string>
     <string name="download_enqueued">Added to the download queue</string>
     <string name="download_enqueue_result">Queued %1$d. Could not add %2$d. %3$s</string>
     <string name="offline_download">Offline downloads</string>
     <string name="offline_refresh">Refresh offline downloads</string>
     <string name="offline_add">New offline download</string>
     <string name="offline_empty_help">Add a link to have Baidu Netdisk save the files to a folder you choose.</string>
-    <string name="offline_choose_folder">Save to a Netdisk folder</string>
     <string name="offline_source">Download link</string>
     <string name="offline_source_hint">Supports HTTP, HTTPS, FTP, magnet and eD2k links. Enter one link per line.</string>
     <string name="offline_submit">Submit task</string>
@@ -383,7 +387,7 @@
     <string name="offline_location_unavailable">Baidu did not return the save location for this task</string>
     <string name="offline_link_unavailable">Baidu did not return the source link for this task</string>
     <string name="offline_filter_running">Downloading</string>
-    <string name="offline_save_to">Save to</string>
+    <string name="save_to">Save to</string>
     <string name="offline_invalid_line">Enter a valid download link on line %1$d.</string>
     <string name="offline_batch_submitted">Offline downloads submitted (%1$d)</string>
     <string name="offline_batch_partial">Submitted (%1$d). Could not submit (%2$d). %3$s</string>

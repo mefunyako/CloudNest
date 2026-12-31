@@ -3,7 +3,6 @@ package com.cloudnest.app.ui
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -39,6 +38,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -144,16 +144,18 @@ internal fun FileDisplayControls(order: String, descending: Boolean, grid: Boole
                 }
             }
         }
-        Row(Modifier.clip(CircleShape).clickable(enabled = enabled, role = Role.Button,
-            onClickLabel = if (grid) stringResource(R.string.switch_list_view) else stringResource(R.string.switch_grid_view), onClick = onView)
-            .heightIn(min = CloudSpacing.touch).padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-            Crossfade(grid, Modifier.size(18.dp), animationSpec = CloudMotion.tween(CloudMotion.control),
-                label = "文件视图图标") { showGrid ->
-                Icon(if (showGrid) Icons.Outlined.GridView else Icons.AutoMirrored.Outlined.ViewList, null,
-                    Modifier.fillMaxSize(), tint = tone)
-            }
-            Text(if (grid) stringResource(R.string.grid) else stringResource(R.string.list), style = MaterialTheme.typography.labelMedium, color = tone)
+        val viewLabel = stringResource(if (grid) R.string.switch_list_view else R.string.switch_grid_view)
+        IconButton(
+            onClick = onView,
+            enabled = enabled,
+            modifier = Modifier.size(CloudSpacing.touch),
+        ) {
+            Icon(
+                painterResource(if (grid) R.drawable.ic_view_list_custom else R.drawable.ic_view_grid_custom),
+                viewLabel,
+                Modifier.size(18.dp),
+                tint = tone,
+            )
         }
     }
 }

@@ -1,6 +1,6 @@
 # 云栖 CloudNest 功能、页面、按钮与接口清单
 
-**版本** 0.1.38 · versionCode 40 · Git 1d22f62 · Android 10 及以上
+**版本** 0.1.38 · versionCode 40 · Git 1d22f62 · Android 10 及以上。上传、下载和测速说明已更新至 0.1.40（42）。
 
 **依据** 本地 CloudNest 源码和简体中文资源。项目是 Kotlin、Jetpack Compose、Miuix 和 Media3 构建的 Android 百度网盘客户端。以下行为按代码静态梳理，接口输出指客户端实际读取或检查的字段。未连接真实账号、运行设备或验证百度线上返回。
 
@@ -132,7 +132,7 @@
 | 上传照片 | 打开系统图片多选器，选完直接加入上传队列。 |
 | 上传视频 | 请求视频访问权限，支持相册筛选、多选、管理部分授权、前往系统设置、读取失败重试。选中后点上传。 |
 | 传输 → 下载 / 上传 | 标签或横滑切换。两类任务分别记住筛选，按完成时间或创建时间的本地日期分组，最新在前。 |
-| 全部 / 进行中 / 已完成 / 失败 | 进行中包含排队、等待 Wi-Fi、运行和暂停。卡片显示大小、进度、速度、预计剩余时间或错误信息。 |
+| 全部 / 进行中 / 已完成 / 失败 | 进行中包含排队、等待 Wi-Fi、运行和暂停。卡片显示大小、进度、速度、预计剩余时间或错误信息。传输中每秒更新一次，速度按最近 2 秒的传输量计算，连续 3 秒没有新进度时隐藏速度和剩余时间。 |
 | 同时传输数量 | 上传和下载分别设置 1、2、3 个，默认各 1 个。限制的是任务数，每个文件内部仍可分片并发。同一账号上传到相同目标路径的任务依次执行。 |
 | 全部暂停 / 全部开始 | 对当前账号、当前方向的未完成队列操作。存在可暂停任务时全部暂停，全部暂停后可全部开始。 |
 | 单个暂停 / 继续 | 下载保留可验证的连续数据，单文件上传继续时重新发起。文件夹上传可跳过已登记且未变化的子文件。 |
@@ -300,7 +300,7 @@
 | --- | --- | --- |
 | POST PAN /api/precreate | 表单 path、size、isdir=0、rtype=1、block_list=分片 MD5 数组、autoinit=1、content-md5=文件 MD5、slice-md5=前 256 KiB 的 MD5 | return_type=2 表示秒传完成。否则读取 uploadid、path、block_list 分片序号。缺少列表时上传所有分片，空数组按第 0 片处理。 |
 | GET PCS /file · method=locateupload | 查询 app_id=250528、upload_version=2.0 | 从 host、servers[].server、bak_servers[].server、server 数组选择上传主机。失败回退 pcs.baidu.com。 |
-| POST 上传主机 /rest/2.0/pcs/superfile2 | 查询 method=upload、type=tmpfile、app_id=266719、path、uploadid、partseq、partoffset、vip=1。multipart 字段 uploadedfile 传本片字节 | md5，和本地分片 MD5 比较。匹配后计入进度。 |
+| POST 上传主机 /rest/2.0/pcs/superfile2 | 查询 method=upload、type=tmpfile、app_id=266719、path、uploadid、partseq、partoffset、vip=1。multipart 字段 uploadedfile 传本片字节 | md5，和本地分片 MD5 比较。进度按请求体写入的文件字节统计，重试不重复计数。 |
 | POST PAN /api/create | 表单 path、size、isdir=0、rtype=1、block_list、uploadid、target_path=父目录 | 成功状态，合并并创建网盘文件。 |
 
 precreate 有两种请求方式。能取得账号 uk 时，额外发送 target_path、local_mtime、local_ctime、checkexist=0、mode=1，以及最多 4 KiB 的样本信息 data_time、data_offset、data_length、data_content。缺少 uk 时使用 web 公共参数与基础表单。
@@ -381,8 +381,8 @@ precreate 有两种请求方式。能取得账号 uk 时，额外发送 target_p
 ### 26. 上传与秒传
 
 1. 选择本机来源 → 检查 URI 访问权 → 记录网盘目标及网络策略 → WorkManager 入队。仅 Wi-Fi 任务等待可用网络，断开后重新调度。
-2. 单文件先暂存至应用缓存，计算完整 MD5、前 256 KiB 的 MD5 和各分片 MD5。小于 8 GiB 用 4 MiB 分片，8 GiB 至不足 32 GiB 用 16 MiB，32 GiB 起用 64 MiB。
-3. precreate 命中秒传则直接完成。否则 locateupload 选择主机，只向 superfile2 发送服务器要求的分片。文件大小不超过 100,000,000 字节时单路上传，超过该值且不超过 500,000,000 字节时最多 2 路，更大时最多 3 路。
+2. 单文件暂存至应用缓存的同时计算完整 MD5、前 256 KiB 的 MD5 和各分片 MD5。小于 8 GiB 用 4 MiB 分片，8 GiB 至不足 32 GiB 用 16 MiB，32 GiB 起用 64 MiB。
+3. precreate 命中秒传则直接完成。否则 locateupload 选择主机，只向 superfile2 发送服务器要求的分片。文件小于 8 MiB 时单路上传，达到 8 MiB 且不超过 500,000,000 字节时最多 2 路，更大时最多 3 路。
 4. 分片遇到可重试的网络或 HTTP 错误时，等待 750 毫秒再试一次。各片 MD5 匹配后调用 create，成功才报告完成。
 5. 文件夹上传先遍历本地目录树，逐层 mkdir、逐文件上传。继续时可复用已完成且版本一致的子文件记录。上传完成后刷新首页及容量。
 
@@ -391,7 +391,7 @@ precreate 有两种请求方式。能取得账号 uk 时，额外发送 target_p
 1. 选中项目 → 下载 → 生成任务。单文件默认落在 Download/云栖，多文件按各自父目录名组织，文件夹以选中目录名建立子目录。
 2. 优先调用 locatedownload。定位失败或定位地址读取异常时回退到 PCS download。文件夹先并行扫描子目录，再按条目下载文件，保留目录结构。
 3. 小于 4 MiB 或大小未知时顺序读取。其余文件先请求首字节核对范围和文件信息，再按大小分配连接。4–10 MiB 使用 2 路，大于 10 MiB 且不足 32 MiB 使用 4 路，32 MiB 起使用 8 路。
-4. 分片按偏移写入，暂停时保留连续已确认部分。继续时检查范围、总长及版本标识。分片重试仍失败或服务器无法确认范围时转为顺序下载，无法安全续传时重新开始。
+4. 各路根据上次请求耗时动态调整分片大小，最大 4 MiB。分片按偏移写入，断线重试时优先请求当前分片尚未写入的部分，暂停时保留连续已确认部分。继续时检查范围、总长及版本标识。缺少版本信息时尝试从 PCS meta 获取。分片无法继续时依次尝试另一个定位主机和 PCS 下载地址，重新验证文件版本。所有地址都无法安全分片时转为顺序下载，无法安全续传时重新开始。
 5. 校验通过 → MediaStore 发布 → 传输页可打开本地文件和目录。普通任务异常最多自动重试 3 次，之后显示失败并支持手动重试。
 6. 如果选择「下载链接」，只定位或探测可复制的 URL。结果进入剪贴板，用户可另行复制所需的 User-Agent。
 

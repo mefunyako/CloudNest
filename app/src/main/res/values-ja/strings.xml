@@ -90,6 +90,9 @@
     <string name="signed_out">未ログイン</string>
     <string name="baidu_account">百度網盤アカウント</string>
     <string name="vip_regular">一般ユーザー</string>
+    <string name="vip_label">VIP</string>
+    <string name="svip_label">SVIP</string>
+    <string name="svip_level">SVIP %1$d</string>
     <string name="vip_unavailable">会員情報を取得できません</string>
     <string name="switch_account">アカウントを切り替える</string>
     <string name="account_login_password">パスワードでログイン</string>
@@ -169,6 +172,8 @@
     <string name="no_completed_downloads">完了したダウンロードはありません</string>
     <string name="no_failed_tasks">失敗した転送はありません</string>
     <string name="date_unknown">日付不明</string>
+    <string name="transfer_today">今日</string>
+    <string name="transfer_yesterday">昨日</string>
     <string name="paused_upload_restarts">一時停止中 · 再開時に最初からアップロード</string>
     <string name="paused">一時停止中</string>
     <string name="transfer_failed">転送に失敗しました</string>
@@ -179,6 +184,7 @@
     <string name="waiting_transfer">転送を待機中</string>
     <string name="size_unknown">サイズ不明</string>
     <string name="resume">再開</string>
+    <string name="transfer_task_actions">転送操作</string>
     <string name="pause">一時停止</string>
     <string name="retry">再試行</string>
     <plurals name="items_not_deleted">
@@ -186,8 +192,7 @@
     </plurals>
     <string name="cannot_open_download_location">この端末ではダウンロード先を開けません</string>
     <string name="cannot_open_in_directory">ファイルを開けません。%1$s を確認してください。</string>
-    <string name="transfer_speed">%1$s/秒</string>
-    <string name="transfer_time_left">残り %1$s</string>
+    <string name="transfer_time_estimate">約 %1$s</string>
     <string name="bytes_transferred">%1$s 転送済み</string>
     <string name="deselect_item">%1$s の選択を解除</string>
     <string name="select_item">%1$s を選択</string>
@@ -343,21 +348,20 @@
     <string name="share_forever">無期限</string>
     <string name="share_expiration">共有の有効期限</string>
     <string name="share_code">抽出コード</string>
-    <string name="share_code_random">自動生成</string>
     <string name="share_custom">カスタム</string>
     <string name="share_days_hint">365日以内で自由に設定できます</string>
     <string name="share_days_unit">日</string>
     <string name="share_days_error">1～365日で入力してください</string>
     <string name="share_code_hint">英数字4文字を入力</string>
     <string name="share_code_refresh">再生成</string>
-    <string name="share_code_length">%1$d/4</string>
+    <string name="share_multiple_name">%1$s ほか %2$d 項目</string>
+    <string name="share_items_count">合計 %1$d 項目</string>
     <string name="download_enqueued">ダウンロードキューに追加しました</string>
     <string name="download_enqueue_result">%1$d 件を追加しました。%2$d 件の追加に失敗しました。%3$s</string>
     <string name="offline_download">オフラインダウンロード</string>
     <string name="offline_refresh">オフラインタスクを更新</string>
     <string name="offline_add">オフラインタスクを追加</string>
     <string name="offline_empty_help">リンクを追加すると、百度網盤が選択したフォルダにファイルを保存します。</string>
-    <string name="offline_choose_folder">百度網盤の保存先</string>
     <string name="offline_source">ダウンロードリンク</string>
     <string name="offline_source_hint">HTTP、HTTPS、FTP、マグネットリンク、eD2k に対応しています。1 行に 1 つ入力してください。</string>
     <string name="offline_submit">タスクを送信</string>
@@ -376,7 +380,7 @@
     <string name="offline_location_unavailable">百度網盤から保存先が返されませんでした</string>
     <string name="offline_link_unavailable">百度網盤から元のリンクが返されませんでした</string>
     <string name="offline_filter_running">ダウンロード中</string>
-    <string name="offline_save_to">保存先</string>
+    <string name="save_to">保存先</string>
     <string name="offline_invalid_line">%1$d 行目のダウンロードリンクが無効です。</string>
     <string name="offline_batch_submitted">%1$d 件のオフラインタスクを送信しました</string>
     <string name="offline_batch_partial">%1$d 件を送信しました。%2$d 件を送信できませんでした。%3$s</string>

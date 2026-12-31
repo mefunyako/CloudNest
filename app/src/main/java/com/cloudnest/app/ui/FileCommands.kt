@@ -6,9 +6,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.*
@@ -19,8 +16,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cloudnest.app.R
@@ -31,7 +28,7 @@ internal enum class FileCommand(val id: String, val label: Int, val icon: ImageV
     Download("download", R.string.download, Icons.Outlined.FileDownload),
     DownloadLinks("downloadLinks", R.string.get_download_links, Icons.Outlined.Link, R.string.download_links_short),
     Rename("rename", R.string.rename, Icons.Outlined.Edit),
-    BatchRename("batchRename", R.string.batch_rename, Icons.Outlined.Edit),
+    BatchRename("batchRename", R.string.batch_rename, Icons.Outlined.Edit, R.string.rename),
     Info("info", R.string.file_info, Icons.Outlined.Info, R.string.info),
     Copy("copy", R.string.copy_to, Icons.Outlined.ContentCopy, R.string.copy),
     Move("move", R.string.move_to, Icons.AutoMirrored.Outlined.DriveFileMove, R.string.move),
@@ -40,17 +37,6 @@ internal enum class FileCommand(val id: String, val label: Int, val icon: ImageV
     CancelShare("cancelShare", R.string.cancel_share, Icons.Outlined.LinkOff),
     Restore("restore", R.string.restore, Icons.Outlined.Restore),
     DeletePermanently("deletePermanently", R.string.delete_permanently, Icons.Outlined.DeleteForever),
-}
-
-private fun fileCommands(files: List<DriveFile>) = buildList {
-    add(FileCommand.Download)
-    if (files.isNotEmpty() && files.none(DriveFile::directory)) add(FileCommand.DownloadLinks)
-    add(if (files.size > 1) FileCommand.BatchRename else FileCommand.Rename)
-    add(FileCommand.Info)
-    add(FileCommand.Copy)
-    add(FileCommand.Move)
-    add(FileCommand.Share)
-    add(FileCommand.Delete)
 }
 
 @Composable
@@ -74,29 +60,30 @@ internal fun BoxScope.SelectionTitle(visible: Boolean, count: Int, allSelected: 
 
 @Composable
 internal fun FileSelectionActions(files: List<DriveFile>, enabled: Boolean, onCommand: (FileCommand) -> Unit) {
-    SelectionActions(fileCommands(files), enabled && files.isNotEmpty(), onCommand)
+    val commands = listOf(FileCommand.Download, FileCommand.Share, FileCommand.Delete,
+        if (files.size > 1) FileCommand.BatchRename else FileCommand.Rename, FileCommand.Info,
+        FileCommand.Copy, FileCommand.Move, FileCommand.DownloadLinks)
+    SelectionActions(commands, enabled && files.isNotEmpty(), columns = 5,
+        disabledCommand = FileCommand.DownloadLinks.takeIf { files.any(DriveFile::directory) }, onCommand = onCommand)
 }
 
 @Composable
-internal fun SelectionActions(commands: List<FileCommand>, enabled: Boolean, onCommand: (FileCommand) -> Unit) {
+internal fun SelectionActions(commands: List<FileCommand>, enabled: Boolean, columns: Int = commands.size.coerceAtLeast(1),
+    disabledCommand: FileCommand? = null, onCommand: (FileCommand) -> Unit,
+) {
     Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
         Box(Modifier.fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
             .padding(horizontal = 12.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
-            BoxWithConstraints(Modifier.widthIn(max = 480.dp).fillMaxWidth()) {
-                val columns = 4
-                val rows = if (commands.size > columns) 2 else 1
-                val gap = 4.dp
-                val cellWidth = with(LocalDensity.current) {
-                    ((maxWidth.roundToPx() - gap.roundToPx() * (columns - 1)) / columns).toDp()
-                }
-                LazyHorizontalGrid(GridCells.Fixed(rows), Modifier.fillMaxWidth().height(54.dp * rows + gap * (rows - 1)),
-                    horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(gap)) {
-                    items(commands, key = { it.id }) { command ->
-                        FileCommandButton(command, Modifier.width(cellWidth).fillMaxHeight(), enabled) {
-                            onCommand(command)
+            Column(Modifier.widthIn(max = 480.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                commands.chunked(columns).forEach { row ->
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        row.forEach { command ->
+                            FileCommandButton(command, Modifier.weight(1f).fillMaxHeight(), enabled && command != disabledCommand) {
+                                onCommand(command)
+                            }
                         }
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
@@ -107,13 +94,13 @@ internal fun SelectionActions(commands: List<FileCommand>, enabled: Boolean, onC
 @Composable
 private fun FileCommandButton(command: FileCommand, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) {
     val tint = commandTint(command, enabled)
-    Column(modifier.clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainerLow)
+    Column(modifier.heightIn(min = 54.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainerLow)
         .clickable(enabled = enabled, onClickLabel = stringResource(command.label), role = Role.Button, onClick = onClick)
         .padding(horizontal = 2.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
         Icon(command.icon, null, Modifier.size(20.dp), tint = tint)
         Text(stringResource(command.shortLabel), style = MaterialTheme.typography.labelMedium, color = tint,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+            textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

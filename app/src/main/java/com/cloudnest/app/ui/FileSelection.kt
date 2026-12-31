@@ -1,19 +1,14 @@
 package com.cloudnest.app.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
@@ -21,8 +16,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -67,21 +65,24 @@ internal fun ListSelectionControl(selected: Boolean, selecting: Boolean, label: 
 @Composable
 internal fun FileSelectionMark(selected: Boolean, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
-    val mark = Modifier.size(14.dp)
+    val dark = colors.usesDarkSurfaces
+    val fill = if (dark) Color(0xFFD4D4D4) else colors.onSurface
+    val check = if (dark) colors.inverseOnSurface else colors.surface
+    val outline = if (dark) Color(0xFF858589) else Color(0xFFC3C5CC)
     Box(modifier, contentAlignment = Alignment.Center) {
-        if (selected) {
-            val fill = if (colors.usesDarkSurfaces) colors.inversePrimary else colors.primary
-            Box(mark.background(fill, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Check, null, Modifier.size(12.dp), tint = Color.White)
+        Canvas(Modifier.size(16.dp)) {
+            if (selected) {
+                drawCircle(fill)
+                val tick = Path().apply {
+                    moveTo(center.x - 3.dp.toPx(), center.y + 0.2.dp.toPx())
+                    lineTo(center.x - 1.dp.toPx(), center.y + 2.2.dp.toPx())
+                    lineTo(center.x + 3.1.dp.toPx(), center.y - 2.dp.toPx())
+                }
+                drawPath(tick, check, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            } else {
+                val stroke = 1.35.dp.toPx()
+                drawCircle(outline, radius = 6.dp.toPx() - stroke / 2, style = Stroke(width = stroke))
             }
-        } else {
-            val edge = remember(colors.outline) {
-                Brush.radialGradient(
-                    0.72f to colors.outline.copy(alpha = 0.30f),
-                    1f to colors.outline.copy(alpha = 0.13f),
-                )
-            }
-            Box(mark.border(2.dp, edge, CircleShape))
         }
     }
 }

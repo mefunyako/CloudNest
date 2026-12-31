@@ -2,6 +2,7 @@ package com.cloudnest.app.transfer
 
 import com.cloudnest.app.data.DriveFile
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class DownloadDestinationTest {
@@ -30,6 +31,17 @@ class DownloadDestinationTest {
 
         assertEquals("$DOWNLOAD_DIRECTORY/资料_旧_版", spec.downloadDirectory)
         assertEquals(DOWNLOAD_DIRECTORY, spec.copy(downloadSubfolder = "..").downloadDirectory)
+    }
+
+    @Test
+    fun queuedDownloadKeepsItsThumbnailAcrossRestarts() {
+        val thumbnail = "https://pcsdata.baidu.com/thumb/preview"
+        val photo = file("/图片/照片.png").copy(thumbnail = thumbnail)
+        val spec = downloadSpecs("account", listOf(photo), wifi = true).single()
+
+        assertEquals(thumbnail, TransferSpec.from(spec.json()).thumbnail)
+        assertNull(downloadSpecs("account", listOf(photo.copy(thumbnail = thumbnail + "x".repeat(2048))),
+            wifi = true).single().thumbnail)
     }
 
     private fun file(path: String, directory: Boolean = false) = DriveFile(

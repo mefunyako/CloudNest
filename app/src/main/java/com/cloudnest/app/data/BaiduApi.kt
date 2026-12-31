@@ -9,8 +9,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
@@ -158,12 +156,12 @@ internal fun baiduThumbnailUrl(raw: String): HttpUrl? {
     return https.takeIf { it.trustedBaidu() }
 }
 
-internal fun locatedDownloadUrl(result: JSONObject): HttpUrl? = jsonObjects(result.optJSONArray("urls")).firstNotNullOfOrNull { entry ->
-    val url = entry.optString("url").toHttpUrlOrNull() ?: return@firstNotNullOfOrNull null
-    if (entry.optInt("encrypt", -1) != 0 || url.host.startsWith("nb.cache")) return@firstNotNullOfOrNull null
+internal fun locatedDownloadUrls(result: JSONObject): List<HttpUrl> = jsonObjects(result.optJSONArray("urls")).mapNotNull { entry ->
+    val url = entry.optString("url").toHttpUrlOrNull() ?: return@mapNotNull null
+    if (entry.optInt("encrypt", -1) != 0 || url.host.startsWith("nb.cache")) return@mapNotNull null
     val https = if (!url.isHttps && url.port == 80) url.newBuilder().scheme("https").port(443).build() else url
     https.takeIf { it.trustedBaidu() }
-}
+}.distinct()
 
 internal fun HttpUrl.canExport(): Boolean {
     val credentials = setOf("access_token", "bduss", "stoken", "ptoken")
@@ -412,7 +410,7 @@ class BaiduApi private constructor(private val store: SessionStore, private val 
 
     private suspend fun exportPcsDownloadLink(session: DriveSession, file: DriveFile, identity: PcsDownloadIdentity?): HttpUrl? {
         val located = try {
-            identity?.let { requestLocatedDownload(session, file, it)?.url }
+            identity?.let { requestLocatedDownloads(session, file, it).firstOrNull()?.url }
         } catch (_: IOException) {
             null
         }
@@ -455,15 +453,17 @@ class BaiduApi private constructor(private val store: SessionStore, private val 
         return PcsDownloadIdentity(bduss, uk)
     }
 
-    internal suspend fun locateDownloadSource(session: DriveSession, file: DriveFile): DownloadSource? {
-        return try {
-            requestLocatedDownload(session, file, pcsDownloadIdentity(session))
-        } catch (_: IOException) {
-            null
-        }
-    }
+    internal suspend fun locateDownloadSource(session: DriveSession, file: DriveFile): DownloadSource? =
+        locateDownloadSources(session, file).firstOrNull()
 
-    private suspend fun requestLocatedDownload(session: DriveSession, file: DriveFile, identity: PcsDownloadIdentity): DownloadSource? {
+    internal suspend fun locateDownloadSources(session: DriveSession, file: DriveFile): List<DownloadSource> =
+        try {
+            requestLocatedDownloads(session, file, pcsDownloadIdentity(session))
+        } catch (_: IOException) {
+            emptyList()
+        }
+
+    private suspend fun requestLocatedDownloads(session: DriveSession, file: DriveFile, identity: PcsDownloadIdentity): List<DownloadSource> {
         val time = System.currentTimeMillis() / 1000
         // PCS locate protocol used by BaiduPCS-Go's netdisksign package.
         val device = md5(identity.bduss.toByteArray()).uppercase() + "|0"
@@ -476,8 +476,8 @@ class BaiduApi private constructor(private val store: SessionStore, private val 
             "check_blue" to "1", "es" to "1", "esl" to "1", "apn_id" to "1_0", "freeisp" to "0",
             "queryfree" to "0", "use" to "0", "time" to time.toString(), "rand" to signature,
             "devuid" to device, "cuid" to device)
-        val result = withTimeoutOrNull(8_000) { json(url, form(), session.cookie, userAgent = NETDISK_AGENT) } ?: return null
-        return locatedDownloadUrl(result)?.let { DownloadSource(it, located = true) }
+        val result = withTimeoutOrNull(8_000) { json(url, form(), session.cookie, userAgent = NETDISK_AGENT) } ?: return emptyList()
+        return locatedDownloadUrls(result).map { DownloadSource(it, located = true) }
     }
 
     internal suspend fun <T> download(session: DriveSession, source: DownloadSource, offset: Long, ifRange: String?,
@@ -497,8 +497,9 @@ class BaiduApi private constructor(private val store: SessionStore, private val 
         try { call.await().use { read(it) } } finally { stop.cancel() }
     }
 
-    suspend fun upload(session: DriveSession, file: File, path: String, progress: suspend (Long, Long) -> Unit) {
-        val checksums = UploadChecksums.read(file)
+    internal suspend fun upload(session: DriveSession, file: File, path: String, checksums: UploadChecksums,
+        progress: suspend (Long, Long) -> Unit,
+    ) {
         val prepareFields = uploadFields(path, checksums) + arrayOf("autoinit" to "1",
             "content-md5" to checksums.contentMd5, "slice-md5" to checksums.sliceMd5)
         val reply = pcsPrecreate(session, file, path, checksums, prepareFields)
@@ -508,28 +509,24 @@ class BaiduApi private constructor(private val store: SessionStore, private val 
             return
         }
         val host = pcsUploadHost(session)
-        var sent = checksums.size - plan.parts.sumOf { checksums.length(it).toLong() }
-        progress(sent, checksums.size)
-        val progressLock = Mutex()
-        uploadParts(plan.parts, checksums.size) { index ->
-            val offset = checksums.offset(index)
-            val length = checksums.length(index)
-            val url = host.endpoint("/rest/2.0/pcs/superfile2", "method" to "upload", "type" to "tmpfile",
-                "path" to plan.path, "uploadid" to plan.id, "partseq" to index.toString(),
-                "app_id" to PCS_APP, "partoffset" to offset.toString(), "vip" to "1")
-            val part = uploadBlockBody(file, offset, length)
-            val body = MultipartBody.Builder().setType(MultipartBody.FORM).apply {
-                addFormDataPart("uploadedfile", "", part)
-            }.build()
-            val result = retryUploadPart {
-                json(url, body, session.cookie, userAgent = "")
-            }
-            if (!result.optString("md5").equals(checksums.blocks[index], ignoreCase = true)) {
-                throw IOException("上传分片校验失败")
-            }
-            progressLock.withLock {
-                sent += length
-                if (sent < checksums.size) progress(sent, checksums.size)
+        val retained = checksums.size - plan.parts.sumOf { checksums.length(it).toLong() }
+        transferWithProgress(retained, checksums.size, progress) { sent ->
+            uploadParts(plan.parts, checksums.size) { index ->
+                val offset = checksums.offset(index)
+                val length = checksums.length(index)
+                val url = host.endpoint("/rest/2.0/pcs/superfile2", "method" to "upload", "type" to "tmpfile",
+                    "path" to plan.path, "uploadid" to plan.id, "partseq" to index.toString(),
+                    "app_id" to PCS_APP, "partoffset" to offset.toString(), "vip" to "1")
+                val part = uploadBlockBody(file, offset, length) { sent.addAndGet(it.toLong()) }
+                val body = MultipartBody.Builder().setType(MultipartBody.FORM).apply {
+                    addFormDataPart("uploadedfile", "", part)
+                }.build()
+                val result = retryUploadPart {
+                    json(url, body, session.cookie, userAgent = "")
+                }
+                if (!result.optString("md5").equals(checksums.blocks[index], ignoreCase = true)) {
+                    throw IOException("上传分片校验失败")
+                }
             }
         }
         val createFields = uploadFields(plan.path, checksums) + ("uploadid" to plan.id)

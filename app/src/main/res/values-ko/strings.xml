@@ -90,6 +90,9 @@
     <string name="signed_out">로그아웃 상태</string>
     <string name="baidu_account">Baidu Netdisk 계정</string>
     <string name="vip_regular">일반 사용자</string>
+    <string name="vip_label">VIP</string>
+    <string name="svip_label">SVIP</string>
+    <string name="svip_level">SVIP %1$d</string>
     <string name="vip_unavailable">회원 상태를 확인할 수 없음</string>
     <string name="switch_account">계정 전환</string>
     <string name="account_login_password">비밀번호 로그인</string>
@@ -169,6 +172,8 @@
     <string name="no_completed_downloads">완료된 다운로드 없음</string>
     <string name="no_failed_tasks">실패한 전송 없음</string>
     <string name="date_unknown">날짜 알 수 없음</string>
+    <string name="transfer_today">오늘</string>
+    <string name="transfer_yesterday">어제</string>
     <string name="paused_upload_restarts">일시중지됨 · 재개 시 처음부터 업로드</string>
     <string name="paused">일시중지됨</string>
     <string name="transfer_failed">전송 실패</string>
@@ -179,6 +184,7 @@
     <string name="waiting_transfer">전송 대기 중</string>
     <string name="size_unknown">크기 알 수 없음</string>
     <string name="resume">재개</string>
+    <string name="transfer_task_actions">전송 작업 메뉴</string>
     <string name="pause">일시중지</string>
     <string name="retry">다시 시도</string>
     <plurals name="items_not_deleted">
@@ -186,8 +192,7 @@
     </plurals>
     <string name="cannot_open_download_location">이 기기에서 다운로드 폴더를 열 수 없음</string>
     <string name="cannot_open_in_directory">파일을 열 수 없음. %1$s에서 확인하세요.</string>
-    <string name="transfer_speed">%1$s/초</string>
-    <string name="transfer_time_left">%1$s 남음</string>
+    <string name="transfer_time_estimate">약 %1$s</string>
     <string name="bytes_transferred">%1$s 전송됨</string>
     <string name="deselect_item">%1$s 선택 해제</string>
     <string name="select_item">%1$s 선택</string>
@@ -343,21 +348,20 @@
     <string name="share_forever">만료 없음</string>
     <string name="share_expiration">공유 만료 기간</string>
     <string name="share_code">추출 코드</string>
-    <string name="share_code_random">무작위 생성</string>
     <string name="share_custom">직접 입력</string>
     <string name="share_days_hint">365일 이내에서 원하는 기간을 설정하세요</string>
     <string name="share_days_unit">일</string>
     <string name="share_days_error">1~365일을 입력하세요</string>
     <string name="share_code_hint">영문 또는 숫자 4자리</string>
     <string name="share_code_refresh">다시 생성</string>
-    <string name="share_code_length">%1$d/4</string>
+    <string name="share_multiple_name">%1$s 외 %2$d개 항목</string>
+    <string name="share_items_count">총 %1$d개 항목</string>
     <string name="download_enqueued">다운로드 대기열에 추가했어요</string>
     <string name="download_enqueue_result">%1$d개를 추가했어요. %2$d개를 추가하지 못했어요. %3$s</string>
     <string name="offline_download">오프라인 다운로드</string>
     <string name="offline_refresh">오프라인 작업 새로고침</string>
     <string name="offline_add">새 오프라인 작업</string>
     <string name="offline_empty_help">링크를 추가하면 바이두 넷디스크가 선택한 폴더에 파일을 저장해요.</string>
-    <string name="offline_choose_folder">넷디스크 저장 폴더</string>
     <string name="offline_source">다운로드 링크</string>
     <string name="offline_source_hint">HTTP, HTTPS, FTP, 마그넷 링크, eD2k를 지원합니다. 한 줄에 하나씩 입력하세요.</string>
     <string name="offline_submit">작업 제출</string>
@@ -376,7 +380,7 @@
     <string name="offline_location_unavailable">바이두가 작업의 저장 위치를 반환하지 않았습니다</string>
     <string name="offline_link_unavailable">바이두가 작업의 원본 링크를 반환하지 않았습니다</string>
     <string name="offline_filter_running">다운로드 중</string>
-    <string name="offline_save_to">저장 위치</string>
+    <string name="save_to">저장 위치</string>
     <string name="offline_invalid_line">%1$d번째 줄의 다운로드 링크가 올바르지 않습니다.</string>
     <string name="offline_batch_submitted">오프라인 작업 %1$d개를 제출했어요</string>
     <string name="offline_batch_partial">%1$d개를 제출했어요. %2$d개를 제출하지 못했어요. %3$s</string>

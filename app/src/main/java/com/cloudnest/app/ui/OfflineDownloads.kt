@@ -25,7 +25,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -84,7 +86,7 @@ internal fun OfflineDownloadScreen(model: CloudModel, account: DriveSession, clo
     var filter by rememberSaveable { mutableStateOf(OfflineFilter.Downloading) }
     var adding by rememberSaveable { mutableStateOf(false) }
     var source by rememberSaveable { mutableStateOf("") }
-    var folder by rememberSaveable { mutableStateOf("/") }
+    var folder by remember(model, account.id) { mutableStateOf(model.offlineSaveFolder(account.id)) }
     var submitError by remember { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<OfflineTask?>(null) }
     var hideAdd by remember(filter, adding) { mutableStateOf(false) }
@@ -205,7 +207,10 @@ internal fun OfflineDownloadScreen(model: CloudModel, account: DriveSession, clo
         val lines = remember(source) { offlineSourceLines(source) }
         val invalid = remember(lines) { lines.firstOrNull { normalizeOfflineSource(it.value) == null } }
         val formError = submitError ?: invalid?.let { stringResource(R.string.offline_invalid_line, it.index) }
-        OfflineAddScreen(source, { source = it; submitError = null }, folder, { folder = it },
+        OfflineAddScreen(source, { source = it; submitError = null }, folder, onChooseFolder = {
+            folder = it
+            model.setOfflineSaveFolder(account.id, it)
+        },
             formError, busy, canSubmit = !loading && lines.isNotEmpty() && invalid == null, close = back,
             listFolders = { path, page -> model.api.offlineFolders(current(), path, page) }) {
             submitError = null
@@ -311,11 +316,13 @@ internal fun OfflineDownloadScreen(model: CloudModel, account: DriveSession, clo
 }
 
 @Composable
-private fun OfflineAddScreen(source: String, editSource: (String) -> Unit, folder: String, chooseFolder: (String) -> Unit,
+private fun OfflineAddScreen(source: String, editSource: (String) -> Unit, folder: String, onChooseFolder: (String) -> Unit,
     error: String?, busy: Boolean, canSubmit: Boolean, close: () -> Unit,
     listFolders: suspend (String, Int) -> DrivePage, submit: () -> Unit,
 ) {
     var pickingFolder by rememberSaveable { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
         Header(stringResource(R.string.offline_add), back = close)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(CloudSpacing.gutter),
@@ -328,7 +335,13 @@ private fun OfflineAddScreen(source: String, editSource: (String) -> Unit, folde
                 minLines = 6, maxLines = 9, isError = error != null,
                 supportingText = error?.let { message -> { Text(message) } })
             CloudCard {
-                CloudRow(stringResource(R.string.offline_save_to), folder, Icons.Outlined.Folder, { if (!busy) pickingFolder = true })
+                CloudRow(stringResource(R.string.save_to), folder, Icons.Outlined.Folder, onClick = {
+                    if (!busy) {
+                        focus.clearFocus()
+                        keyboard?.hide()
+                        pickingFolder = true
+                    }
+                })
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             CloudButton(stringResource(R.string.offline_submit), submit, Modifier.align(Alignment.End),
@@ -336,8 +349,8 @@ private fun OfflineAddScreen(source: String, editSource: (String) -> Unit, folde
         }
     }
     if (pickingFolder) {
-        FolderDialog(stringResource(R.string.offline_choose_folder), { pickingFolder = false }, listFolders) {
-            chooseFolder(it)
+        SaveLocationDialog({ pickingFolder = false }, listFolders, initialPath = folder) {
+            onChooseFolder(it)
             pickingFolder = false
         }
     }

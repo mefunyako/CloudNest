@@ -1,14 +1,17 @@
 package com.cloudnest.app.data
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okio.Buffer
 import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -17,6 +20,69 @@ import java.util.Base64
 
 class BaiduUploadTest {
     @get:Rule val temp = TemporaryFolder()
+
+    @Test
+    fun stagingHashesActualBytesEvenWhenProviderSizeIsUnknownOrIncorrect() = runBlocking {
+        val file = temp.newFile()
+        val block = ByteArray(4 * 1024 * 1024) { (it % 251).toByte() }
+        for ((bytes, hint) in listOf(ByteArray(0) to -1L, block to -1L,
+            (block + byteArrayOf(1, 2, 3)) to 9L * 1024 * 1024 * 1024)) {
+            val staged = UploadChecksums.stage(bytes.inputStream(), file, hint)
+            assertArrayEquals(bytes, file.readBytes())
+            assertEquals(bytes.size.toLong(), staged.size)
+            assertEquals(md5(bytes), staged.contentMd5)
+            assertEquals(md5(bytes, minOf(bytes.size, 256 * 1024)), staged.sliceMd5)
+            assertEquals(block.size, staged.blockSize)
+            assertEquals(if (bytes.size <= block.size) listOf(md5(bytes))
+                else listOf(md5(block), md5(byteArrayOf(1, 2, 3))), staged.blocks)
+        }
+    }
+
+    @Test
+    fun replayedBodyReportsEachByteOnlyOnce() {
+        val file = temp.newFile()
+        val bytes = ByteArray(512 * 1024 + 1)
+        file.writeBytes(bytes)
+        val counts = mutableListOf<Int>()
+        val body = uploadBlockBody(file, 0, bytes.size) { counts += it }
+        repeat(2) { body.writeTo(Buffer()) }
+        assertTrue(counts.size > 1)
+        assertEquals(bytes.size, counts.sum())
+    }
+
+    @Test
+    fun reportsPartialUploadButWaitsForServerBeforeCompletion() = runBlocking {
+        val updates = mutableListOf<Long>()
+        val reported = CompletableDeferred<Unit>()
+        withTimeout(5_000) {
+            transferWithProgress(10, 100, { done, _ ->
+                updates += done
+                if (done == 60L) reported.complete(Unit)
+            }) { sent ->
+                sent.addAndGet(50)
+                reported.await()
+                sent.addAndGet(40)
+            }
+        }
+        assertEquals(listOf(10L, 60L), updates)
+    }
+
+    @Test
+    fun twoBlocksCanUploadConcurrently() = runBlocking {
+        val started = Channel<Int>(Channel.UNLIMITED)
+        val release = CompletableDeferred<Unit>()
+        withTimeout(5_000) {
+            val job = launch {
+                uploadParts(listOf(0, 1), 8L * 1024 * 1024) {
+                    started.send(it)
+                    release.await()
+                }
+            }
+            assertEquals(setOf(0, 1), setOf(started.receive(), started.receive()))
+            release.complete(Unit)
+            job.join()
+        }
+    }
 
     @Test
     fun largeUploadProcessesOnlyRequestedPartsWithBoundedConcurrency() = runBlocking {

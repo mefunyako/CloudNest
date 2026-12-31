@@ -1,13 +1,15 @@
 package com.cloudnest.app.transfer
 
-import com.cloudnest.app.data.DownloadSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -27,6 +29,7 @@ import java.io.RandomAccessFile
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 class DownloadPartTest {
     @get:Rule val temp = TemporaryFolder()
@@ -179,14 +182,137 @@ class DownloadPartTest {
     }
 
     @Test
+    fun largeDownloadStaysParallelWhenServerCapsRangesAtFourMiB() = runBlocking {
+        val chunk = 4 * 1024 * 1024
+        val start = 1024L * 1024 * 1024
+        val total = start + 24L * chunk
+        val dir = temp.newFolder()
+        val part = DownloadPart(dir, "large", total)
+        RandomAccessFile(part.cache, "rw").use { it.setLength(start) }
+        File(dir, "large.json").writeText("""{"size":$total,"version":"one","committed":$start}""")
+        val workers = CountDownLatch(8)
+        val http = Request.Builder().url("https://example.org/download").build()
+        val served = AtomicLong()
+        withTimeout(15_000) {
+            part.fetchParallel("one", pcsDownloadConnections(total),
+                request = { _, _, _ -> error("unexpected sequential fallback") },
+                rangeRequest = { range, _, read ->
+                    val length = (range.last - range.first + 1).toInt()
+                    if (length > 1) {
+                        workers.countDown()
+                        check(workers.await(5, TimeUnit.SECONDS))
+                        check(range.first >= start)
+                        served.addAndGet(length.toLong())
+                    }
+                    val end = minOf(range.last, range.first + chunk - 1)
+                    val bytes = ByteArray((end - range.first + 1).toInt())
+                    bytes[0] = ((range.first - start) / chunk).toByte()
+                    Response.Builder().request(http).protocol(Protocol.HTTP_1_1).code(206).message("Partial Content")
+                        .header("Content-Range", "bytes ${range.first}-$end/$total")
+                        .body(bytes.toResponseBody()).build().use { read(it) }
+                }) { _, _ -> }
+        }
+        assertEquals(total - start, served.get())
+        assertEquals(total, part.cache.length())
+        RandomAccessFile(part.cache, "r").use { file ->
+            repeat(24) {
+                file.seek(start + it.toLong() * chunk)
+                assertEquals(it, file.read())
+            }
+        }
+    }
+
+    @Test
+    fun rejectedRangeTriesAnotherServerBeforeSequentialFallback() = runBlocking {
+        val content = largeFile()
+        val chunk = content.size / 4
+        val part = DownloadPart(temp.newFolder(), "task", content.size.toLong())
+        MockWebServer().use { first ->
+            MockWebServer().use { second ->
+                first.serveRanges(content) { range ->
+                    if (range.first == chunk) MockResponse().setResponseCode(403) else null
+                }
+                second.serveRanges(content)
+                val primary = rangeRequest(first)
+                val backup = rangeRequest(second)
+                val firstBackupOffset = AtomicLong(Long.MAX_VALUE)
+                val alternative: RangeRequest = { range, validator, read ->
+                    if (range.last > 0) firstBackupOffset.accumulateAndGet(range.first, ::minOf)
+                    backup(range, validator, read)
+                }
+                part.fetchParallel(null, 4, { _, _, _ -> error("unexpected sequential fallback") },
+                    { range, validator, read ->
+                        if (range.first == chunk.toLong()) withTimeout(5_000) {
+                            while (part.bytes < chunk) delay(5)
+                        }
+                        primary(range, validator, read)
+                    }, alternatives = listOf(alternative)) { _, _ -> }
+                assertEquals(chunk.toLong(), firstBackupOffset.get())
+                assertArrayEquals(content, part.cache.readBytes())
+            }
+        }
+    }
+
+    @Test
+    fun missingHeadersUseFreshMetadataAndDiscardDifferentVersion() = runBlocking {
+        val content = largeFile()
+        val dir = temp.newFolder()
+        val part = DownloadPart(dir, "task", content.size.toLong())
+        File(dir, "task.json").writeText("""{"size":${content.size},"version":"old","committed":4096}""")
+        part.cache.writeBytes(ByteArray(4096))
+        MockWebServer().use { server ->
+            server.serveRanges(content) { range -> rangeResponse(content, range).removeHeader("ETag") }
+            part.fetchParallel(null, 4, { _, _, _ -> error("unexpected sequential fallback") },
+                rangeRequest(server), lookupVersion = { "new" }) { _, _ -> }
+            assertEquals(5, server.requestCount)
+            assertArrayEquals(content, part.cache.readBytes())
+        }
+    }
+
+    @Test
+    fun adaptsChunkSizeWithinBounds() {
+        val mib = 1024L * 1024
+        assertEquals(4 * mib, nextDownloadChunkSize(4 * mib, 500))
+        assertEquals(4 * mib, nextDownloadChunkSize(2 * mib, 500))
+        assertEquals(4 * mib, nextDownloadChunkSize(4 * mib, 2_000))
+        assertEquals(2 * mib, nextDownloadChunkSize(4 * mib, 5_000))
+        assertEquals(mib, nextDownloadChunkSize(mib, 5_000))
+    }
+
+    @Test
+    fun fastWorkerCanPassTwoBatchesWhileFirstRangeIsWaiting() = runBlocking {
+        val content = largeFile(mebibytes = 25)
+        val advanced = CompletableDeferred<Unit>()
+        MockWebServer().use { server ->
+            server.serveRanges(content)
+            val part = DownloadPart(temp.newFolder(), "task", content.size.toLong())
+            val request = rangeRequest(server)
+            withTimeout(10_000) {
+                part.fetchParallel(null, 2, request(server), { range, validator, read ->
+                    if (range.first == 0L && range.last > 0) advanced.await()
+                    if (range.first >= 16L * 1024 * 1024) advanced.complete(Unit)
+                    request(range, validator, read)
+                }) { _, _ -> }
+            }
+            assertTrue(advanced.isCompleted)
+            assertArrayEquals(content, part.cache.readBytes())
+        }
+    }
+
+    @Test
     fun retriesAConnectionDroppedMidRangeWithoutDoubleCountingProgress() = runBlocking {
         val content = largeFile()
         val disconnectedRange = AtomicInteger()
+        val retryOffset = AtomicLong()
+        val chunk = content.size / 4
         MockWebServer().use { server ->
             server.serveRanges(content) { range ->
-                if (range.first == content.size / 4 && disconnectedRange.incrementAndGet() == 1) {
+                if (range.last == 2 * chunk - 1 && disconnectedRange.incrementAndGet() == 1) {
                     rangeResponse(content, range).setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
-                } else null
+                } else {
+                    if (range.last == 2 * chunk - 1) retryOffset.set(range.first.toLong())
+                    null
+                }
             }
             val part = DownloadPart(temp.newFolder(), "task", content.size.toLong())
             var last = 0L
@@ -196,6 +322,7 @@ class DownloadPartTest {
             }
             assertEquals(content.size.toLong(), last)
             assertEquals(2, disconnectedRange.get())
+            assertTrue(retryOffset.get() in (chunk + 1L) until 2L * chunk)
             assertEquals(6, server.requestCount)
             assertArrayEquals(content, part.cache.readBytes())
         }

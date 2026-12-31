@@ -16,7 +16,7 @@ internal fun downloadSpecs(session: String, files: List<DriveFile>, wifi: Boolea
         }
         TransferSpec(session = session, name = file.name, path = file.path,
             fileId = file.id, size = if (file.directory) -1 else file.bytes, wifi = wifi, folder = file.directory,
-            downloadSubfolder = safeDownloadSubfolder(subfolder))
+            downloadSubfolder = safeDownloadSubfolder(subfolder), thumbnail = file.thumbnail?.takeIf { it.length <= 2048 })
     }
 }
 

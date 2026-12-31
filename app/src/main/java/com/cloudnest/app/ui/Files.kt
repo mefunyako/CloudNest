@@ -53,6 +53,7 @@ internal fun FileBrowser(model: CloudModel, browser: FileBrowserState, onShare: 
     openLink: () -> Unit, openOffline: () -> Unit, requestNotifications: () -> Unit,
 ) {
     val accountId = model.session?.id ?: return
+    val thumbnailClient = remember(model.session) { model.session?.let { model.api.thumbnailClient(it) } }
     val active = LocalPageActive.current
     suspend fun current() = model.api.active(accountId)
     val context = LocalContext.current
@@ -334,7 +335,7 @@ internal fun FileBrowser(model: CloudModel, browser: FileBrowserState, onShare: 
                 perform("已删除文件") { model.api.manage(current(), action.command.id, action.files) }
             }, danger = true) },
             dismissButton = { TextButton(onClick = ::close) { Text(stringResource(R.string.cancel)) } })
-        FileCommand.Share -> CreateShareSheet(action.files, ::close) { period, code ->
+        FileCommand.Share -> CreateShareSheet(action.files, thumbnailClient, { browser.clearSelection(); close() }) { period, code ->
             browser.busy = true
             model.action {
                 try {

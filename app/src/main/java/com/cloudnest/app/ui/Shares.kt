@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -22,6 +23,7 @@ import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.cloudnest.app.CloudModel
+import com.cloudnest.app.R
 import com.cloudnest.app.data.DriveFile
 import com.cloudnest.app.data.DrivePage
 import com.cloudnest.app.data.ShareLink
@@ -33,8 +35,8 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun FolderDialog(title: String, close: () -> Unit, listFolders: suspend (String, Int) -> DrivePage,
-    maxHeight: Dp = Dp.Unspecified, showClose: Boolean = true, choose: (String) -> Unit) {
-    var path by rememberSaveable { mutableStateOf("/") }
+    maxHeight: Dp = Dp.Unspecified, showClose: Boolean = true, initialPath: String = "/", choose: (String) -> Unit) {
+    var path by rememberSaveable(initialPath) { mutableStateOf(initialPath) }
     val scope = rememberCoroutineScope()
     val pages = remember(path) { Pages(DriveFile::path) }
     suspend fun loadFolders() {
@@ -74,6 +76,15 @@ internal fun FolderDialog(title: String, close: () -> Unit, listFolders: suspend
             CloudButton(if (path == "/") "选择根目录" else "选择此文件夹", { choose(path) })
         }
     }
+}
+
+@Composable
+internal fun SaveLocationDialog(close: () -> Unit, listFolders: suspend (String, Int) -> DrivePage,
+    initialPath: String = "/", choose: (String) -> Unit,
+) {
+    val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    FolderDialog(stringResource(R.string.save_to), close, listFolders, maxHeight = windowHeight * 0.60f,
+        showClose = false, initialPath = initialPath, choose = choose)
 }
 
 @Composable
@@ -156,10 +167,9 @@ internal fun ShareDialog(model: CloudModel, link: ShareLink, close: () -> Unit) 
         }
     }
     if (choose) {
-        val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
-        FolderDialog("保存到", { choose = false }, maxHeight = windowHeight * 0.60f, showClose = false,
+        SaveLocationDialog({ choose = false },
             listFolders = { path, page -> model.api.shareTargets(current(), path, page, folder?.webAccess) }) { target ->
-            val source = folder ?: return@FolderDialog
+            val source = folder ?: return@SaveLocationDialog
             val files = pages.files.filter { it.path in picked }
             choose = false
             saving = true

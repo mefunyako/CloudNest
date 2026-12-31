@@ -230,7 +230,9 @@ internal class CloudModel(private val app: Application) : AndroidViewModel(app) 
             accountChanges.withLock {
                 if (accounts.any { it.session.id == id }) withContext(NonCancellable) {
                     transfers.cancelAccount(id)
-                    activate(api.signOut(id))
+                    val remaining = api.signOut(id)
+                    preferences.edit { remove(offlineSaveFolderKey(id)) }
+                    activate(remaining)
                     if (session == null) tab = 0
                 }
             }
@@ -269,6 +271,14 @@ internal class CloudModel(private val app: Application) : AndroidViewModel(app) 
     fun showError(message: String) { messages.trySend(message) }
 
     fun refresh() { refreshing++ }
+
+    private fun offlineSaveFolderKey(accountId: String) = "offline_save_folder:$accountId"
+
+    fun offlineSaveFolder(accountId: String): String = preferences.getString(offlineSaveFolderKey(accountId), null) ?: "/"
+
+    fun setOfflineSaveFolder(accountId: String, folder: String) {
+        preferences.edit { putString(offlineSaveFolderKey(accountId), folder) }
+    }
 
     fun submitOffline(accountId: String, sources: List<String>, folder: String) {
         if (sources.isEmpty() || accountId in offlineSubmissions) return

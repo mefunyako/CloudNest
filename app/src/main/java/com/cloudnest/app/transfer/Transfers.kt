@@ -50,7 +50,6 @@ private const val SPEC = "spec:"
 private const val ACCOUNT = "account:"
 private const val WIFI_JOB = "transfer:wifi"
 private const val AUTOMATIC_RETRIES = 3
-internal const val TRANSFER_PROGRESS_INTERVAL_MS = 500L
 
 internal data class TransferSpec(
     val id: String = UUID.randomUUID().toString(),
@@ -64,6 +63,7 @@ internal data class TransferSpec(
     val folder: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val downloadSubfolder: String = "",
+    val thumbnail: String? = null,
 ) {
     val upload get() = source.isNotEmpty()
     val folderDirectory get() = "$DOWNLOAD_DIRECTORY/${safeDownloadSubfolder(downloadSubfolder.ifBlank { name })
@@ -74,13 +74,15 @@ internal data class TransferSpec(
 
     fun json(): String = JSONObject().put("id", id).put("session", session).put("name", name)
         .put("path", path).put("fileId", fileId).put("size", size).put("source", source).put("wifi", wifi)
-        .put("folder", folder).put("createdAt", createdAt).put("downloadSubfolder", downloadSubfolder).toString()
+        .put("folder", folder).put("createdAt", createdAt).put("downloadSubfolder", downloadSubfolder)
+        .put("thumbnail", thumbnail).toString()
 
     companion object {
         fun from(value: String) = JSONObject(value).let {
             TransferSpec(it.getString("id"), it.getString("session"), it.getString("name"), it.getString("path"),
                 it.optLong("fileId"), it.optLong("size", -1), it.optString("source"), it.optBoolean("wifi"),
-                it.optBoolean("folder"), it.optLong("createdAt"), it.optString("downloadSubfolder"))
+                it.optBoolean("folder"), it.optLong("createdAt"), it.optString("downloadSubfolder"),
+                it.optString("thumbnail").takeIf(String::isNotBlank))
         }
     }
 }

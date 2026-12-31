@@ -9,7 +9,7 @@ val releaseProperties = rootProject.file("cloudnest.release.properties").takeIf 
     Properties().apply { file.inputStream().use { load(it) } }
 }
 
-val cloudNestVersion = "0.1.39"
+val cloudNestVersion = "0.1.40"
 
 base {
     archivesName.set("CloudNest-$cloudNestVersion")
@@ -29,7 +29,7 @@ android {
         minSdk = 29
         // API 37 removes the large-screen orientation opt-out used by PlayerActivity.
         targetSdk = 36
-        versionCode = 41
+        versionCode = 42
         versionName = cloudNestVersion
         ndk {
             abiFilters += "arm64-v8a"

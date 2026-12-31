@@ -4,10 +4,10 @@ import com.cloudnest.app.data.BaiduApi
 import com.cloudnest.app.data.DownloadSource
 import com.cloudnest.app.data.DriveFile
 import com.cloudnest.app.data.DriveSession
+import com.cloudnest.app.data.transferWithProgress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -28,7 +28,7 @@ import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
-import java.util.concurrent.atomic.AtomicLong
+import kotlin.time.TimeSource
 
 internal typealias DownloadRequest = suspend (offset: Long, ifRange: String?, read: suspend (Response) -> Unit) -> Unit
 internal typealias RangeRequest = suspend (range: LongRange, ifRange: String?, read: suspend (Response) -> Unit) -> Unit
@@ -100,21 +100,35 @@ internal class DownloadPart(private val directory: File, id: String, private val
     private class RangeRejected(cause: IOException? = null) : IOException(cause)
     private class RangeInterrupted(cause: IOException? = null) : IOException(cause)
     suspend fun fetch(api: BaiduApi, session: DriveSession, file: DriveFile, progress: suspend (Long, Long) -> Unit): Long {
-        suspend fun fetchFrom(source: DownloadSource): Long = fetchParallel(
-            file.modified.takeIf { it > 0 }?.toString(), pcsDownloadConnections(file.bytes),
-            request = { offset, ifRange, read -> api.download(session, source, offset, ifRange, read = read) },
-            rangeRequest = { range, ifRange, read -> api.download(session, source, range.first, ifRange, range.last, read) },
-            progress = progress,
-        )
-        val located = api.locateDownloadSource(session, file)
-        if (located != null) {
-            try {
-                return fetchFrom(located)
-            } catch (_: IOException) {
-                currentCoroutineContext().ensureActive()
-            }
+        val direct = api.downloadSource(file)
+        val located = api.locateDownloadSources(session, file).distinctBy { it.url.host }.take(2)
+        val sources = located + direct
+        fun ranges(source: DownloadSource): RangeRequest = { range, ifRange, read ->
+            api.download(session, source, range.first, ifRange, range.last, read)
         }
-        return fetchFrom(api.downloadSource(file))
+        fun sequential(source: DownloadSource): DownloadRequest = { offset, ifRange, read ->
+            api.download(session, source, offset, ifRange, read = read)
+        }
+        val version = file.modified.takeIf { it > 0 }?.toString()
+        try {
+            return fetchParallel(version, pcsDownloadConnections(file.bytes),
+                sequential(sources.first()), ranges(sources.first()),
+                alternatives = sources.drop(1).map(::ranges),
+                lookupVersion = {
+                    // Single-file jobs don't carry a fresh modification time. Only
+                    // query PCS when the range response lacks its own validators.
+                    withTimeoutOrNull(4_000) {
+                        api.fileMetadata(session, listOf(file)).singleOrNull()?.takeIf {
+                            !it.directory && it.path == file.path && it.bytes == expectedSize &&
+                                (file.id <= 0 || file.id == it.id) && it.modified > 0
+                        }?.let { "${it.id}:${it.modified}" }
+                    }
+                }, progress = progress)
+        } catch (failure: IOException) {
+            if (located.isEmpty()) throw failure
+            currentCoroutineContext().ensureActive()
+            return fetch(version, sequential(direct), progress)
+        }
     }
 
     suspend fun fetch(version: String?, request: DownloadRequest, progress: suspend (Long, Long) -> Unit): Long =
@@ -217,47 +231,57 @@ internal class DownloadPart(private val directory: File, id: String, private val
     }
 
     internal suspend fun fetchParallel(version: String?, parallelism: Int, request: DownloadRequest, rangeRequest: RangeRequest,
+        alternatives: List<RangeRequest> = emptyList(), lookupVersion: suspend () -> String? = { null },
         progress: suspend (Long, Long) -> Unit): Long {
-        val previous = load()
-        val actual = storage.length()
-        if (expectedSize < MIN_PARALLEL_SIZE || (previous?.complete == true && previous.total == actual)) {
+        if (expectedSize < MIN_PARALLEL_SIZE || load()?.let { it.complete && it.total == storage.length() } == true) {
             return fetch(version, request, progress)
         }
         if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory) throw IOException("无法创建下载缓存目录")
-        try {
-            var identity: Checkpoint? = null
-            requestRange(rangeRequest, 0L..0L, null) { response ->
-                identity = response.checkpoint(expectedSize, version)
+        for (source in listOf(rangeRequest) + alternatives) {
+            try {
+                var identity: Checkpoint? = null
+                requestRange(source, 0L..0L, null) { response, _ ->
+                    identity = response.checkpoint(expectedSize, version)
+                }
+                val probe = requireNotNull(identity)
+                val current = if (probe.resumable(version)) probe else probe.copy(version = lookupVersion() ?: continue)
+                // A failed source may have advanced the checkpoint. Never join
+                // different versions, even when their sizes are identical.
+                val previous = load()
+                val savedLength = retained(storage.length(), previous)
+                val resume = previous != null && previous.total == expectedSize && savedLength in 1L..expectedSize &&
+                    previous.resumable(current.version) && previous.sameFile(current)
+                return fetchRanges(current, if (resume) savedLength else 0L, parallelism, source, progress)
+            } catch (_: RangeRejected) {
+                currentCoroutineContext().ensureActive()
             }
-            val current = requireNotNull(identity)
-            if (!current.resumable(version)) throw RangeRejected()
-            val savedLength = retained(actual, previous)
-            val resume = previous != null && previous.total == expectedSize && savedLength in 1L..expectedSize &&
-                previous.resumable(version) && previous.sameFile(current)
-            return fetchRanges(current, if (resume) savedLength else 0L, parallelism, rangeRequest, progress)
-        } catch (_: RangeRejected) {
-            return fetch(version, request, progress)
         }
+        return fetch(version, request, progress)
     }
 
     private suspend fun fetchRanges(identity: Checkpoint, start: Long, parallelism: Int, request: RangeRequest,
         progress: suspend (Long, Long) -> Unit): Long {
-        val chunkSize = (expectedSize / parallelism).coerceIn(MIN_CHUNK_SIZE, MAX_CHUNK_SIZE)
+        val initialSize = ((expectedSize - start) / parallelism).coerceIn(MIN_CHUNK_SIZE, MAX_CHUNK_SIZE)
+        // Keep fast connections busy behind a slow range, but bound data lost on pause.
+        val window = initialSize * parallelism * 4
         val committed = MutableStateFlow(start)
-        val completed = HashSet<Long>()
+        val completed = HashMap<Long, Long>()
         val lock = Mutex()
         var nextOffset = start
-        val received = AtomicLong(start)
 
-        suspend fun nextRange(): LongRange? {
+        suspend fun nextRange(preferredSize: Long): LongRange? {
             while (true) {
                 val prefix = lock.withLock {
                     if (nextOffset == expectedSize) return null
                     val prefix = committed.value
-                    // Bound the amount of data waiting behind a slow or interrupted range.
-                    if (nextOffset - prefix < chunkSize * parallelism * 2) {
+                    val available = window - (nextOffset - prefix)
+                    val remaining = expectedSize - nextOffset
+                    if (available >= minOf(initialSize, remaining)) {
                         val first = nextOffset
-                        nextOffset += minOf(chunkSize, expectedSize - nextOffset)
+                        // Don't leave one large request to finish the file on its own.
+                        val size = if (remaining <= initialSize * parallelism) minOf(preferredSize, initialSize)
+                            else preferredSize
+                        nextOffset += minOf(size, remaining, available)
                         return first until nextOffset
                     }
                     prefix
@@ -270,29 +294,29 @@ internal class DownloadPart(private val directory: File, id: String, private val
             save(identity.copy(committed = start))
             output.channel.truncate(start)
             try {
-                progress(start, expectedSize)
-                coroutineScope {
-                    val workers = List(parallelism) {
+                transferWithProgress(start, expectedSize, progress) { received ->
+                    List(parallelism) {
                         async(Dispatchers.IO) {
                             val buffer = ByteBuffer.allocateDirect(DOWNLOAD_BUFFER_SIZE)
+                            var preferredSize = initialSize
                             while (true) {
-                                val range = nextRange() ?: break
-                                var reported = 0L
-                                requestRange(request, range, identity.ifRange) { response ->
+                                val range = nextRange(preferredSize) ?: break
+                                val started = TimeSource.Monotonic.markNow()
+                                var offset = range.first
+                                requestRange(request, range, identity.ifRange, { offset }) { response, remaining ->
                                     if (!identity.matches(response, identity.version)) throw RangeRejected()
-                                    var downloaded = 0L
-                                    response.writeRange(output.channel, range, buffer) { count ->
-                                        downloaded += count
-                                        if (downloaded > reported) {
-                                            received.addAndGet(downloaded - reported)
-                                            reported = downloaded
-                                        }
+                                    response.writeRange(output.channel, remaining, buffer) { count ->
+                                        offset += count
+                                        received.addAndGet(count.toLong())
                                     }
                                 }
+                                if (range.last - range.first + 1 == preferredSize) {
+                                    preferredSize = nextDownloadChunkSize(preferredSize, started.elapsedNow().inWholeMilliseconds)
+                                }
                                 lock.withLock {
-                                    completed.add(range.first)
+                                    completed[range.first] = range.last + 1
                                     var prefix = committed.value
-                                    while (completed.remove(prefix)) prefix += minOf(chunkSize, expectedSize - prefix)
+                                    while (true) prefix = completed.remove(prefix) ?: break
                                     if (prefix != committed.value) {
                                         save(identity.copy(committed = prefix))
                                         committed.value = prefix
@@ -300,15 +324,7 @@ internal class DownloadPart(private val directory: File, id: String, private val
                                 }
                             }
                         }
-                    }
-                    var lastReported = start
-                    while (withTimeoutOrNull(TRANSFER_PROGRESS_INTERVAL_MS) { workers.awaitAll() } == null) {
-                        val done = received.get()
-                        if (done > lastReported && done < expectedSize) {
-                            progress(done, expectedSize)
-                            lastReported = done
-                        }
-                    }
+                    }.awaitAll()
                 }
                 if (committed.value != expectedSize) throw IOException("文件未完整下载，请重试")
                 output.sync()
@@ -322,17 +338,18 @@ internal class DownloadPart(private val directory: File, id: String, private val
     }
 
     private suspend fun requestRange(request: RangeRequest, range: LongRange, ifRange: String?,
-        read: suspend (Response) -> Unit) {
+        resumeAt: () -> Long = { range.first }, read: suspend (Response, LongRange) -> Unit) {
         for (attempt in 0..1) {
+            val remaining = resumeAt()..range.last
             var hasResponse = false
             try {
-                request(range, ifRange) { response ->
+                request(remaining, ifRange) { response ->
                     hasResponse = true
                     when (response.code) {
                         408, 500, 502, 503, 504 -> throw RangeInterrupted()
                     }
-                    response.requireRange(range)
-                    read(response)
+                    response.requireRange(remaining)
+                    read(response, remaining)
                 }
                 return
             } catch (failure: IOException) {
@@ -375,11 +392,12 @@ internal class DownloadPart(private val directory: File, id: String, private val
                     currentCoroutineContext().ensureActive()
                     if (readRangeBody { input.read(buffer) } < 0) throw RangeInterrupted()
                 }
+                // Commit the last buffer only after validating the end of the response.
+                if (offset + length > range.last && !readRangeBody { input.exhausted() }) throw RangeRejected()
                 buffer.flip()
                 offset = channel.writeAt(buffer, offset)
                 progress(length)
             }
-            if (!readRangeBody { input.exhausted() }) throw RangeRejected()
         }
     }
 
@@ -437,9 +455,19 @@ internal class DownloadPart(private val directory: File, id: String, private val
         private const val DOWNLOAD_BUFFER_SIZE = 64 * 1024
         private const val MIN_PARALLEL_SIZE = 4L * 1024 * 1024
         private const val MIN_CHUNK_SIZE = 256L * 1024
-        private const val MAX_CHUNK_SIZE = 4L * 1024 * 1024
         private val contentRange = Regex("bytes (\\d+)-(\\d+)/(\\d+)", RegexOption.IGNORE_CASE)
     }
+}
+
+// PCS nodes can reject oversized ranges (HTTP 403) and force a single-stream fallback.
+private const val MAX_CHUNK_SIZE = 4L * 1024 * 1024
+
+// Size the next request per connection. Short requests pay for more round trips,
+// while long requests hold up the contiguous checkpoint and the tail of the file.
+internal fun nextDownloadChunkSize(size: Long, elapsedMs: Long): Long = when {
+    elapsedMs < 1_000 -> minOf(size * 2, MAX_CHUNK_SIZE)
+    elapsedMs > 4_000 -> minOf(size, maxOf(size / 2, MAX_CHUNK_SIZE / 4))
+    else -> size
 }
 
 internal fun pcsDownloadConnections(size: Long): Int = when {

@@ -185,7 +185,6 @@ private val navigationSymbolIcons = mapOf(
     0 to MiuixIcons.Symbol.HomeScreen,
     2 to MiuixIcons.Symbol.AppSettings,
 )
-private val navigationVectorIcons = mapOf(1 to Icons.Outlined.SwapVert)
 
 @Composable
 internal fun PillNavigation(selected: Int, labelsVisible: Boolean, liquid: Boolean, backdrop: GraphicsLayer?,
@@ -200,7 +199,8 @@ internal fun PillNavigation(selected: Int, labelsVisible: Boolean, liquid: Boole
             val labels = listOf(stringResource(R.string.nav_home), stringResource(R.string.nav_transfers),
                 stringResource(R.string.nav_settings))
             PillTabStrip(labels, selected, navigate, enabled, compact = false, vertical = false,
-                vectorIcons = navigationVectorIcons, symbolIcons = navigationSymbolIcons, labelsVisible = labelsVisible)
+                vectorIcons = null, painterIcons = mapOf(1 to painterResource(R.drawable.ic_transfer_nav)),
+                symbolIcons = navigationSymbolIcons, labelsVisible = labelsVisible)
         }
     }
 }
@@ -222,15 +222,16 @@ internal fun PillTabs(
 @Composable
 private fun PillTabStrip(labels: List<String>, selected: Int, onSelect: (Int) -> Unit,
     enabled: Boolean, compact: Boolean, vertical: Boolean, vectorIcons: Map<Int, ImageVector>? = null,
+    painterIcons: Map<Int, androidx.compose.ui.graphics.painter.Painter> = emptyMap(),
     symbolIcons: Map<Int, VariableSymbol> = emptyMap(),
     labelsVisible: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     val spacing = 4.dp
-    val position = if (vectorIcons != null || symbolIcons.isNotEmpty()) rememberFilterIndicatorPosition(selected, labels.size)
+    val position = if (vectorIcons != null || painterIcons.isNotEmpty() || symbolIcons.isNotEmpty()) rememberFilterIndicatorPosition(selected, labels.size)
         else animateFloatAsState(selected.toFloat(), CloudMotion.tween(CloudMotion.navigation), label = "pill indicator")
     val option: @Composable (Int, Modifier) -> Unit = { index, itemModifier ->
-        PillOption(labels[index], vectorIcons?.get(index), symbolIcons[index], index == selected, { onSelect(index) },
+        PillOption(labels[index], vectorIcons?.get(index), painterIcons[index], symbolIcons[index], index == selected, { onSelect(index) },
             itemModifier, enabled, compact, vertical, labelsVisible)
     }
     Box(Modifier.fillMaxWidth().padding(5.dp)) {
@@ -244,7 +245,7 @@ private fun PillTabStrip(labels: List<String>, selected: Int, onSelect: (Int) ->
                     val offset = ((segment + spacing).toPx() * position.value.coerceIn(0f, labels.lastIndex.toFloat())).roundToInt()
                     if (vertical) IntOffset(0, offset) else IntOffset(offset, 0)
                 }.background(colors.secondaryContainer.copy(
-                    alpha = if (vectorIcons == null && symbolIcons.isEmpty()) 1f else 0.86f), CircleShape))
+                    alpha = if (vectorIcons == null && painterIcons.isEmpty() && symbolIcons.isEmpty()) 1f else 0.86f), CircleShape))
             }
         }
         if (vertical) {
@@ -262,12 +263,13 @@ private fun PillTabStrip(labels: List<String>, selected: Int, onSelect: (Int) ->
 }
 
 @Composable
-private fun PillOption(label: String, icon: ImageVector?, symbol: VariableSymbol?, selected: Boolean,
+private fun PillOption(label: String, icon: ImageVector?, painter: androidx.compose.ui.graphics.painter.Painter?,
+    symbol: VariableSymbol?, selected: Boolean,
     select: () -> Unit, modifier: Modifier,
     enabled: Boolean, compact: Boolean, vertical: Boolean, labelsVisible: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
-    val hasIcon = icon != null || symbol != null
+    val hasIcon = icon != null || painter != null || symbol != null
     val unselected = if (hasIcon && colors.surface.luminance() >= 0.5f) colors.onSurface else colors.onSurfaceVariant
     val tone by animateColorAsState(if (selected) colors.primary else unselected,
         CloudMotion.tween(if (hasIcon) CloudMotion.control else CloudMotion.navigation), label = "pill foreground")
@@ -284,6 +286,8 @@ private fun PillOption(label: String, icon: ImageVector?, symbol: VariableSymbol
         if (symbol != null) CloudSymbolIcon(symbol, if (labelsVisible) null else label,
             Modifier.size(if (labelsVisible) 21.dp else 24.dp), tone.copy(alpha = if (enabled) 1f else 0.55f))
         else if (icon != null) Icon(icon, if (labelsVisible) null else label,
+            Modifier.size(if (labelsVisible) 21.dp else 24.dp), tint = tone.copy(alpha = if (enabled) 1f else 0.55f))
+        else if (painter != null) Icon(painter, if (labelsVisible) null else label,
             Modifier.size(if (labelsVisible) 21.dp else 24.dp), tint = tone.copy(alpha = if (enabled) 1f else 0.55f))
         if (labelsVisible) Text(label, color = tone.copy(alpha = if (enabled) 1f else 0.55f),
             style = if (compact || hasIcon) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
@@ -608,6 +612,10 @@ internal fun CloudSheet(close: () -> Unit, modifier: Modifier = Modifier, scroll
     maxHeight: Dp = Dp.Unspecified,
     header: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
     footer: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
+    containerColor: Color = MaterialTheme.colorScheme.surface,
+    scrimColor: Color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.36f),
+    dragHandle: @Composable () -> Unit = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.outlineVariant) },
+    dismissOnClickOutside: Boolean = true,
     content: @Composable ColumnScope.(dismiss: (afterClosed: () -> Unit) -> Unit) -> Unit,
 ) {
     val state = rememberBottomSheetState(
@@ -634,7 +642,6 @@ internal fun CloudSheet(close: () -> Unit, modifier: Modifier = Modifier, scroll
         }
     }
     val dismissSheet: () -> Unit = { dismiss {} }
-    val colors = MaterialTheme.colorScheme
     val contentMaxHeight = if (maxHeight.isSpecified) {
         val bottomInset = BottomSheetDefaults.modalWindowInsets.asPaddingValues().calculateBottomPadding()
         // The default handle is 4 dp tall with 22 dp of padding on each side.
@@ -643,8 +650,8 @@ internal fun CloudSheet(close: () -> Unit, modifier: Modifier = Modifier, scroll
     ModalBottomSheet(
         onDismissRequest = close, sheetState = state,
         sheetMaxWidth = 560.dp, shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-        containerColor = colors.surface, scrimColor = colors.scrim.copy(alpha = 0.36f),
-        dragHandle = { BottomSheetDefaults.DragHandle(color = colors.outlineVariant) },
+        containerColor = containerColor, scrimColor = scrimColor, dragHandle = dragHandle,
+        properties = ModalBottomSheetProperties(shouldDismissOnClickOutside = dismissOnClickOutside),
     ) {
         // Keep the sheet's drag anchors relative to the full window.
         Column(modifier.fillMaxWidth().heightIn(max = contentMaxHeight)

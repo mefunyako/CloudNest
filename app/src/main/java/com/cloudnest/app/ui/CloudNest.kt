@@ -66,6 +66,7 @@ import com.cloudnest.app.CloudModel
 import com.cloudnest.app.R
 import com.cloudnest.app.data.ShareLink
 import kotlinx.coroutines.flow.drop
+import kotlin.math.roundToInt
 
 private enum class BottomBar { Navigation, Files, Transfers, Shares, Recycle }
 
@@ -447,10 +448,15 @@ private fun SettingsScreen(model: CloudModel, shareSelection: ListSelection<Stri
                                     style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                     color = colors.onPrimaryContainer)
                                 model.profile?.let { profile ->
-                                    Text(profile.membershipLabel ?: when (profile.vip) {
+                                    val membership = when (profile.vip) {
                                         0 -> stringResource(R.string.vip_regular)
+                                        1 -> stringResource(R.string.vip_label)
+                                        2 -> profile.vipLevel?.takeIf { it > 0 }?.let {
+                                            stringResource(R.string.svip_level, it)
+                                        } ?: stringResource(R.string.svip_label)
                                         else -> stringResource(R.string.vip_unavailable)
-                                    }, style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer)
+                                    }
+                                    Text(membership, style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer)
                                 }
                             }
                             if (session != null) {
@@ -469,9 +475,15 @@ private fun SettingsScreen(model: CloudModel, shareSelection: ListSelection<Stri
                                 .background(colors.surface.copy(alpha = 0.76f)).padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(stringResource(R.string.drive_storage), style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
-                                Text(stringResource(R.string.drive_storage_used, formatByteSize(quota.used, locale),
-                                    formatByteSize(quota.total, locale)),
-                                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                val percentage = (quota.used.toDouble() / quota.total * 100.0).roundToInt().coerceIn(0, 100)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Text(stringResource(R.string.drive_storage_used, formatByteSize(quota.used, locale),
+                                        formatByteSize(quota.total, locale)),
+                                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                    Text("$percentage%", style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant)
+                                }
                                 CloudProgress((quota.used.toDouble() / quota.total).toFloat())
                             }
                         }
@@ -496,7 +508,6 @@ private fun SettingsScreen(model: CloudModel, shareSelection: ListSelection<Stri
                     }
                     SettingsGroup(stringResource(R.string.preferences)) {
                         SettingsLink(stringResource(R.string.appearance), Icons.Outlined.Palette, SettingsIconColor.Purple,
-                            value = if (model.appearance == Appearance.Automatic) null else stringResource(model.appearance.label),
                             enabled = enabled) {
                             page = SettingsPage.Appearance
                         }
