@@ -18,7 +18,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.ui.res.stringResource
@@ -71,7 +70,7 @@ internal fun HomeOverflow(openLink: () -> Unit, openOffline: (() -> Unit)? = nul
 
 @Composable
 internal fun FileSearchField(state: TextFieldState, onFocus: () -> Unit, submit: () -> Unit,
-    modifier: Modifier = Modifier, enabled: Boolean = true,
+    modifier: Modifier = Modifier, enabled: Boolean = true, placeholder: Int = R.string.search_files,
 ) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -87,7 +86,7 @@ internal fun FileSearchField(state: TextFieldState, onFocus: () -> Unit, submit:
         onKeyboardAction = { submit() },
         decorator = TextFieldDefaults.decorator(state, enabled, TextFieldLineLimits.SingleLine,
             outputTransformation = null, interactionSource = interaction,
-            placeholder = { Text(stringResource(R.string.search_files), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            placeholder = { Text(stringResource(placeholder), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             leadingIcon = {
                 IconButton(enabled = enabled, onClick = {
                     if (state.text.isBlank()) {
@@ -113,7 +112,7 @@ private val fileOrders = linkedMapOf("name" to R.string.file_name, "time" to R.s
 
 @Composable
 internal fun FileDisplayControls(order: String, descending: Boolean, grid: Boolean,
-    onOrder: (String) -> Unit, onView: () -> Unit, enabled: Boolean = true,
+    onOrder: (String) -> Unit, onView: () -> Unit, enabled: Boolean = true, compact: Boolean = false,
 ) {
     val active = LocalPageActive.current
     var sorting by remember(active) { mutableStateOf(false) }
@@ -121,11 +120,12 @@ internal fun FileDisplayControls(order: String, descending: Boolean, grid: Boole
     val directionLabel = if (descending) stringResource(R.string.descending) else stringResource(R.string.ascending)
     val colors = MaterialTheme.colorScheme
     val tone = colors.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.48f)
+    val height = if (compact) 28.dp else CloudSpacing.touch
     Row(Modifier.fillMaxWidth().padding(horizontal = CloudSpacing.gutter),
         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Box {
             Row(Modifier.clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClickLabel = stringResource(R.string.change_sort)) { sorting = true }
-                .heightIn(min = CloudSpacing.touch).padding(horizontal = 8.dp),
+                .heightIn(min = height).padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.sort_by, stringResource(fileOrders.getValue(order))),
                     style = MaterialTheme.typography.labelMedium, color = tone)
@@ -148,7 +148,7 @@ internal fun FileDisplayControls(order: String, descending: Boolean, grid: Boole
         IconButton(
             onClick = onView,
             enabled = enabled,
-            modifier = Modifier.size(CloudSpacing.touch),
+            modifier = Modifier.width(CloudSpacing.touch).height(height),
         ) {
             Icon(
                 painterResource(if (grid) R.drawable.ic_view_list_custom else R.drawable.ic_view_grid_custom),

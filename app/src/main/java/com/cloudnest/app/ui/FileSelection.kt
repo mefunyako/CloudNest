@@ -7,7 +7,9 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +29,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cloudnest.app.data.DriveFile
 import kotlinx.coroutines.coroutineScope
@@ -37,38 +40,50 @@ internal data class FileAction(val command: FileCommand, val files: List<DriveFi
 
 internal class ListSelection<T> {
     var ids by mutableStateOf(emptySet<T>())
+        private set
     var action by mutableStateOf<FileCommand?>(null)
     var busy by mutableStateOf(false)
     val active get() = ids.isNotEmpty()
 
-    fun toggle(id: T) { ids = if (id in ids) ids - id else ids + id }
-    fun clear() {
-        ids = emptySet()
-        action = null
+    fun select(values: Set<T>) {
+        ids = values
+        if (values.isEmpty()) action = null
     }
+
+    fun toggle(id: T) = select(if (id in ids) ids - id else ids + id)
+
+    fun retain(visible: Set<T>) {
+        if (active) select(ids.intersect(visible))
+    }
+
+    fun clear() = select(emptySet())
 }
 
 @Composable
 internal fun ListSelectionControl(selected: Boolean, selecting: Boolean, label: String, enabled: Boolean = true,
-    onSelect: () -> Unit,
+    height: Dp = CloudSpacing.touch, onSelect: () -> Unit,
 ) {
     if (selecting) {
         Box(Modifier.size(CloudSpacing.touch), contentAlignment = Alignment.Center) {
             FileSelectionMark(selected, Modifier)
         }
     } else IconButton(onClick = onSelect, enabled = enabled,
-        modifier = Modifier.size(CloudSpacing.touch).semantics { contentDescription = label }) {
+        modifier = Modifier.width(CloudSpacing.touch).height(height).semantics { contentDescription = label }) {
         FileSelectionMark(selected, Modifier.alpha(if (enabled) 1f else 0.38f))
     }
 }
 
 @Composable
-internal fun FileSelectionMark(selected: Boolean, modifier: Modifier) {
+internal fun FileSelectionMark(selected: Boolean, modifier: Modifier, outlineColor: Color = Color.Unspecified) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.usesDarkSurfaces
     val fill = if (dark) Color(0xFFD4D4D4) else colors.onSurface
     val check = if (dark) colors.inverseOnSurface else colors.surface
-    val outline = if (dark) Color(0xFF858589) else Color(0xFFC3C5CC)
+    val outline = when {
+        outlineColor != Color.Unspecified -> outlineColor
+        dark -> Color(0xFF858589)
+        else -> Color(0xFFC3C5CC)
+    }
     Box(modifier, contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(16.dp)) {
             if (selected) {

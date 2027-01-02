@@ -11,7 +11,6 @@ import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.text.format.DateUtils
-import android.text.format.DateFormat
 import androidx.core.net.toUri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
@@ -20,8 +19,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -33,7 +30,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.ui.res.stringResource
@@ -42,8 +38,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -72,31 +68,7 @@ import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
 import java.util.Locale
-
-internal class TransferSelection {
-    var ids by mutableStateOf(emptySet<String>())
-        private set
-    val active get() = ids.isNotEmpty()
-    var confirmDelete by mutableStateOf(false)
-    var deleting by mutableStateOf(false)
-
-    fun select(values: Set<String>) {
-        ids = values
-        if (values.isEmpty()) confirmDelete = false
-    }
-
-    fun toggle(id: String) = select(if (id in ids) ids - id else ids + id)
-
-    fun retain(visible: List<String>) {
-        if (active) select(ids.intersect(visible.toSet()))
-    }
-
-    fun clear() {
-        select(emptySet())
-    }
-}
 
 private enum class TransferFilter(val label: Int) {
     All(R.string.transfer_all), Completed(R.string.transfer_completed),
@@ -120,7 +92,7 @@ private val transferFilterOrder = listOf(TransferFilter.All, TransferFilter.Acti
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun TransferScreen(model: CloudModel, transfers: List<TransferItem>, selection: TransferSelection,
+internal fun TransferScreen(model: CloudModel, transfers: List<TransferItem>, selection: ListSelection<String>,
     openDriveLocation: (String) -> Unit,
 ) {
     var direction by rememberSaveable { mutableIntStateOf(0) }
@@ -138,13 +110,17 @@ internal fun TransferScreen(model: CloudModel, transfers: List<TransferItem>, se
     }
     val current = if (direction == 0) downloads[filters[downloadFilter]] else uploads[filters[uploadFilter]]
     val ids = remember(current) { current.map { it.spec.id } }
-    val selected = if (selecting) ids.filterTo(linkedSetOf()) { it in selection.ids } else emptySet()
+    val selected = remember(ids, selection.ids) {
+        if (selection.active) ids.filterTo(linkedSetOf()) { it in selection.ids } else emptySet()
+    }
     val allSelected = ids.isNotEmpty() && selected.size == ids.size
     var pendingCancel by remember(account) { mutableStateOf<TransferItem?>(null) }
     var cancelling by remember(account) { mutableStateOf(false) }
 
     BackHandler(active && selecting, selection::clear)
-    LaunchedEffect(active, ids) { if (active) selection.retain(ids) else selection.clear() }
+    LaunchedEffect(active, ids) {
+        if (!active) selection.clear() else if (selection.active) selection.retain(ids.toSet())
+    }
 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth()) {
@@ -199,37 +175,32 @@ internal fun TransferScreen(model: CloudModel, transfers: List<TransferItem>, se
             }, dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.back)) } })
     }
 
-    if (selection.confirmDelete && account != null) {
+    if (selection.action == FileCommand.Delete && account != null) {
         var removeLocal by remember { mutableStateOf(false) }
-        val close = { selection.confirmDelete = false }
+        val close = { selection.action = null }
         fun delete() {
             val targets = selected
             val deleteLocal = removeLocal
-            if (targets.isEmpty() || selection.deleting) return
+            if (targets.isEmpty() || selection.busy) return
             close()
-            selection.deleting = true
+            selection.busy = true
             model.action {
                 try {
                     val failures = model.transfers.deleteTasks(account, targets, deleteLocal)
                     if (failures == 0) selection.clear()
                     else model.showError(resources.getQuantityString(R.plurals.items_not_deleted, failures, failures))
                 } finally {
-                    selection.deleting = false
+                    selection.busy = false
                 }
             }
         }
-        val title = if (direction == 0) R.string.delete_download_records else R.string.delete_upload_records
-        CloudDialog(onDismissRequest = close, title = { Text(stringResource(title)) },
-            text = {
-                val hasFolderUpload = direction == 1 && uploads.items.any { it.spec.id in selected && it.spec.folder }
-                DeleteLocalOption(stringResource(if (hasFolderUpload) R.string.delete_local_folders else R.string.delete_local_files),
-                    removeLocal) { removeLocal = it }
-            },
-            confirmButton = {
-                CloudButton(stringResource(R.string.confirm), ::delete, enabled = selected.isNotEmpty(), danger = true)
-            },
-            dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.cancel)) } },
-        )
+        val downloading = direction == 0
+        val hasFolderUpload = !downloading && uploads.items.any { it.spec.id in selected && it.spec.folder }
+        ConfirmationDialog(title = stringResource(if (downloading) R.string.delete_download_records else R.string.delete_upload_records),
+            message = stringResource(if (downloading) R.string.delete_files_message else R.string.delete_upload_records_message),
+            optionLabel = stringResource(if (hasFolderUpload) R.string.delete_local_folders else R.string.delete_local_files),
+            optionChecked = removeLocal, onOptionChange = { removeLocal = it },
+            close = close, confirm = ::delete, enabled = selected.isNotEmpty())
     }
 }
 
@@ -253,24 +224,6 @@ private fun TransferDirectionTabs(direction: Int, enabled: Boolean, onSelect: (I
                         .background(if (selected) colors.primary else Color.Transparent, CircleShape))
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun DeleteLocalOption(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val interaction = remember { MutableInteractionSource() }
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Row(Modifier.heightIn(min = CloudSpacing.touch)
-            .toggleable(checked, interactionSource = interaction, indication = null, role = Role.Checkbox, onValueChange = onChange),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Box(Modifier.size(36.dp).clip(CircleShape).indication(interaction, ripple(bounded = false, radius = 18.dp)),
-                contentAlignment = Alignment.Center) {
-                Icon(if (checked) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked, null,
-                    Modifier.size(22.dp), tint = if (checked) colors.primary else colors.outline)
-            }
-            Text(label)
         }
     }
 }
@@ -316,7 +269,7 @@ private fun TransferQueueToolbar(model: CloudModel, upload: Boolean, queue: List
 
 @Composable
 private fun TransferList(model: CloudModel, filter: TransferFilter, upload: Boolean, items: List<TransferItem>, calendar: ZonedDateTime,
-    selection: TransferSelection, actionsEnabled: Boolean, onCancel: (TransferItem) -> Unit,
+    selection: ListSelection<String>, actionsEnabled: Boolean, onCancel: (TransferItem) -> Unit,
     openDriveLocation: (String) -> Unit, modifier: Modifier,
 ) {
     val active = LocalPageActive.current
@@ -375,7 +328,7 @@ private fun TransferList(model: CloudModel, filter: TransferFilter, upload: Bool
                 TransferFilter.Completed -> if (upload) stringResource(R.string.no_completed_uploads) else stringResource(R.string.no_completed_downloads)
                 TransferFilter.Failed -> stringResource(R.string.no_failed_tasks)
             }
-            TransferEmptyState(title, Modifier.fillParentMaxHeight())
+            ListEmptyState(title, painterResource(R.drawable.ic_transfer_custom), Modifier.fillParentMaxHeight())
         }
         groups.forEach { (date, entries) ->
             item(key = "date:$date") { SectionTitle(transferSectionDate(date, today), Modifier.padding(start = 4.dp)) }
@@ -415,20 +368,6 @@ private fun TransferList(model: CloudModel, filter: TransferFilter, upload: Bool
 }
 
 @Composable
-private fun TransferEmptyState(title: String, modifier: Modifier = Modifier) {
-    val color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.52f)
-    Column(
-        modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(painterResource(R.drawable.ic_transfer_custom), title, Modifier.size(64.dp), tint = color)
-        Spacer(Modifier.height(10.dp))
-        Text(title, style = MaterialTheme.typography.bodyMedium, color = color)
-    }
-}
-
-@Composable
 private fun transferCalendar(active: Boolean): ZonedDateTime {
     val context = LocalContext.current
     var now by remember { mutableStateOf(ZonedDateTime.now()) }
@@ -457,12 +396,7 @@ private fun transferSectionDate(date: LocalDate?, today: LocalDate): String = wh
 }
 
 @Composable
-private fun transferDate(date: LocalDate?): String {
-    if (date == null) return stringResource(R.string.date_unknown)
-    val locale = LocalConfiguration.current.locales[0]
-    val formatter = remember(locale) { DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "MMMd"), locale) }
-    return date.format(formatter)
-}
+private fun transferDate(date: LocalDate?): String = date?.toString() ?: stringResource(R.string.date_unknown)
 
 private fun openDownloadLocation(context: Context, directory: String, volume: String): Boolean {
     val storage = if (volume.isBlank() || volume == MediaStore.VOLUME_EXTERNAL_PRIMARY) "primary" else volume.uppercase(Locale.ROOT)
@@ -600,12 +534,6 @@ private fun UnfinishedTransferRow(item: TransferItem, enabled: Boolean, onPause:
             }
             if (failed) Text(item.error, style = MaterialTheme.typography.bodySmall, color = colors.error)
         }
-        val icon = when {
-            failed -> Icons.Outlined.Refresh
-            !item.paused -> Icons.Outlined.Pause
-            upload -> Icons.Outlined.FileUpload
-            else -> Icons.Outlined.FileDownload
-        }
         val label = stringResource(when {
             failed -> R.string.retry
             item.paused -> R.string.resume
@@ -616,28 +544,35 @@ private fun UnfinishedTransferRow(item: TransferItem, enabled: Boolean, onPause:
             item.paused -> onResume
             else -> onPause
         }
-        TransferTaskButton(icon, label, enabled, upload, canCancel = !failed, action, onLocation, onCancel)
+        TransferTaskButton(label, enabled, upload, item.paused, failed, action, onLocation, onCancel)
     }
 }
 
 @Composable
-private fun TransferTaskButton(icon: ImageVector, label: String, enabled: Boolean, upload: Boolean,
-    canCancel: Boolean, onClick: () -> Unit, onLocation: () -> Unit, onCancel: () -> Unit,
+private fun TransferTaskButton(label: String, enabled: Boolean, upload: Boolean, paused: Boolean,
+    failed: Boolean, onClick: () -> Unit, onLocation: () -> Unit, onCancel: () -> Unit,
 ) {
     var expanded by remember(enabled) { mutableStateOf(false) }
-    val color = MaterialTheme.colorScheme.primary.copy(alpha = if (enabled) 1f else 0.38f)
+    val colors = MaterialTheme.colorScheme
+    val alpha = if (enabled) 1f else 0.38f
     val more = stringResource(R.string.transfer_task_actions)
     Box {
         Box(Modifier.size(CloudSpacing.touch).clip(CircleShape)
             .combinedClickable(enabled = enabled, role = Role.Button, onClick = onClick,
                 onLongClickLabel = more, onLongClick = { expanded = true }), contentAlignment = Alignment.Center) {
-            Icon(icon, label, Modifier.size(21.dp), tint = color)
+            if (failed) Icon(Icons.Outlined.Refresh, label, Modifier.size(21.dp), tint = colors.primary.copy(alpha = alpha))
+            else {
+                val resource = if (paused) R.drawable.ic_transfer_resume else R.drawable.ic_transfer_pause
+                val icon = Modifier.size(24.dp).rotate(if (paused && upload) 180f else 0f)
+                val body = if (colors.usesDarkSurfaces) Color.White else Color(0xFFE3E5E9)
+                TwoToneIcon(painterResource(resource), label, icon, body, Color.Black, alpha)
+            }
         }
         CloudMenu(expanded && enabled, { expanded = false }) {
             CompactMenuItem(stringResource(if (upload) R.string.open_cloud_folder else R.string.open_download_folder),
                 onClick = { expanded = false; onLocation() })
-            if (canCancel) CompactMenuItem(stringResource(if (upload) R.string.cancel_upload else R.string.cancel_download),
-                onClick = { expanded = false; onCancel() }, ink = MaterialTheme.colorScheme.error)
+            if (!failed) CompactMenuItem(stringResource(if (upload) R.string.cancel_upload else R.string.cancel_download),
+                onClick = { expanded = false; onCancel() }, ink = colors.error)
         }
     }
 }

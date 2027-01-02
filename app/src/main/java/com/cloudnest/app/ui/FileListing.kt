@@ -14,10 +14,12 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -26,13 +28,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -76,7 +83,7 @@ internal fun Breadcrumbs(path: String, navigate: (String) -> Unit, modifier: Mod
 
 @Composable
 internal fun Breadcrumbs(folders: List<Pair<String, String>>, navigate: (String) -> Unit, modifier: Modifier = Modifier,
-    ancestorColor: Color = MaterialTheme.colorScheme.primary,
+    ancestorColor: Color = MaterialTheme.colorScheme.primary, compact: Boolean = false,
 ) {
     if (folders.isEmpty()) return
     val state = rememberLazyListState()
@@ -89,7 +96,8 @@ internal fun Breadcrumbs(folders: List<Pair<String, String>>, navigate: (String)
                     overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface)
             } else {
-                TextButton(onClick = { navigate(path) }, contentPadding = PaddingValues(horizontal = 6.dp),
+                TextButton(onClick = { navigate(path) }, modifier = if (compact) Modifier.height(28.dp) else Modifier,
+                    contentPadding = PaddingValues(horizontal = 6.dp),
                     colors = ButtonDefaults.textButtonColors(contentColor = ancestorColor)) {
                     Text(name, Modifier.widthIn(max = 132.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -101,10 +109,11 @@ internal fun Breadcrumbs(folders: List<Pair<String, String>>, navigate: (String)
 
 @Composable
 internal fun FileListing(files: List<DriveFile>, loading: Boolean, error: String?, more: Boolean, grid: Boolean,
-    selected: Set<String>, model: CloudModel?, emptyText: String,
+    selected: Set<String>, thumbnailClient: OkHttpClient?, emptyText: String,
     onClick: (DriveFile) -> Unit, onLong: (DriveFile) -> Unit, load: () -> Unit,
     bottomPadding: Dp = 0.dp, selectionMode: Boolean = false, onSelectRange: ((Int, Int) -> Unit)? = null,
-    compact: Boolean = false,
+    compact: Boolean = false, searchMatch: String = "", dateOnly: Boolean = false, searchPath: ((DriveFile) -> String)? = null,
+    resolveThumbnail: (suspend (DriveFile) -> List<String>)? = null,
 ) {
     val listWidth = if (compact) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
     if (files.isEmpty()) {
@@ -127,14 +136,12 @@ internal fun FileListing(files: List<DriveFile>, loading: Boolean, error: String
         return
     }
     val rangeSelection = onSelectRange != null
-    val session = model?.session
-    val thumbnailClient = remember(model, session) { if (session != null) model.api.thumbnailClient(session) else null }
     if (grid) {
         val state = rememberLazyGridState()
         val inset = CloudSpacing.gutter
         val insetPx = with(LocalDensity.current) { inset.roundToPx() }
-        val gridCells = if (LocalConfiguration.current.screenWidthDp < 600) GridCells.Fixed(3)
-            else GridCells.Adaptive(138.dp)
+        val width = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+        val gridCells = if (width < 600.dp) GridCells.Fixed(3) else GridCells.Adaptive(138.dp)
         val modifier = Modifier.fillMaxSize().selectionDrag(state, files, !selectionMode, onSelectRange) { point ->
             val layout = state.layoutInfo
             val x = point.x - insetPx
@@ -146,10 +153,11 @@ internal fun FileListing(files: List<DriveFile>, loading: Boolean, error: String
         }
         LazyVerticalGrid(gridCells, modifier, state,
             contentPadding = PaddingValues(start = inset, top = 6.dp, end = inset, bottom = 8.dp + bottomPadding),
-            verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(CloudSpacing.gap)) {
             items(files, key = { it.path }) { file ->
                 FileTile(file, file.path in selected, thumbnailClient, onClick, onLong,
-                    true, selectionMode, rangeSelection)
+                    true, selectionMode, rangeSelection, searchMatch = searchMatch, dateOnly = dateOnly,
+                    searchPath = searchPath?.invoke(file), resolveThumbnail = resolveThumbnail)
             }
             if (more || error != null) item(span = { GridItemSpan(maxLineSpan) }) { PageFooter(loading, error, load) }
         }
@@ -167,7 +175,8 @@ internal fun FileListing(files: List<DriveFile>, loading: Boolean, error: String
             end = inset, bottom = 4.dp + bottomPadding)) {
             items(files, key = { it.path }) { file ->
                 FileTile(file, file.path in selected, thumbnailClient, onClick, onLong,
-                    false, selectionMode, rangeSelection, compact = compact)
+                    false, selectionMode, rangeSelection, compact = compact, searchMatch = searchMatch, dateOnly = dateOnly,
+                    searchPath = searchPath?.invoke(file))
                 if (compact) HorizontalDivider(Modifier.padding(start = 48.dp), color = MaterialTheme.colorScheme.outlineVariant)
             }
             if (more || error != null) item { PageFooter(loading, error, load) }
@@ -187,13 +196,14 @@ internal fun PageFooter(loading: Boolean, error: String?, load: () -> Unit) {
     }
 }
 
-private val fileDateFormat = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm", Locale.ROOT)
+internal val fileDateTimeFormat = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm", Locale.ROOT)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FileTile(file: DriveFile, selected: Boolean, thumbnailClient: OkHttpClient?,
     onClick: (DriveFile) -> Unit, onLong: (DriveFile) -> Unit, grid: Boolean, selectionMode: Boolean, rangeSelection: Boolean,
-    compact: Boolean = false,
+    compact: Boolean = false, searchMatch: String = "", dateOnly: Boolean = false, searchPath: String? = null,
+    resolveThumbnail: (suspend (DriveFile) -> List<String>)? = null,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val selectLabel = stringResource(if (selected) R.string.deselect_named_file else R.string.select_named_file, file.name)
@@ -206,50 +216,61 @@ private fun FileTile(file: DriveFile, selected: Boolean, thumbnailClient: OkHttp
     val colors = MaterialTheme.colorScheme
     val tileBackground = when {
         selected -> if (colors.usesDarkSurfaces) Color(0xFF2B2B30) else Color(0xFFEEF2FA)
-        grid -> colors.surface
         else -> Color.Transparent
     }
-    val modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+    val shape = if (grid) MaterialTheme.shapes.small else MaterialTheme.shapes.medium
+    val modifier = Modifier.fillMaxWidth().clip(shape)
         .background(tileBackground).then(gesture)
     val zone = remember(LocalConfiguration.current) { ZoneId.systemDefault() }
-    val detail = remember(file, compact, locale, zone) {
-        val date = file.modified.takeIf { it > 0 }?.let { seconds ->
-            if (compact) DateFormat.getDateInstance(DateFormat.MEDIUM, locale).format(Date(seconds * 1000))
-            else fileDateFormat.format(Instant.ofEpochSecond(seconds).atZone(zone))
+    val date = remember(file.modified, compact, locale, zone, dateOnly) {
+        file.modified.takeIf { it > 0 }?.let { seconds ->
+            when {
+                dateOnly -> Instant.ofEpochSecond(seconds).atZone(zone).toLocalDate().toString()
+                compact -> DateFormat.getDateInstance(DateFormat.MEDIUM, locale).format(Date(seconds * 1000))
+                else -> fileDateTimeFormat.format(Instant.ofEpochSecond(seconds).atZone(zone))
+            }
         }
-        listOfNotNull(if (file.directory) null else formatByteSize(file.bytes, locale), date).joinToString(" · ")
+    }
+    val title = remember(file.name, searchMatch, colors.primary) {
+        buildAnnotatedString {
+            append(file.name)
+            if (searchMatch.isNotEmpty()) {
+                var start = file.name.indexOf(searchMatch, ignoreCase = true)
+                while (start >= 0) {
+                    val end = start + searchMatch.length
+                    addStyle(SpanStyle(color = colors.primary, fontWeight = FontWeight.Bold), start, end)
+                    start = file.name.indexOf(searchMatch, startIndex = end, ignoreCase = true)
+                }
+            }
+        }
     }
     val typography = MaterialTheme.typography
     val metadataStyle = typography.bodySmall
     if (grid) {
-        Column(modifier.padding(10.dp)) {
-            Box {
-                val markBackground = MaterialTheme.colorScheme.surface.copy(alpha = 0.91f)
-                FileThumbnail(file, thumbnailClient, Modifier.fillMaxWidth().aspectRatio(1.55f))
-                if (selectionMode) {
-                    IconButton(onClick = { onClick(file) },
-                        modifier = Modifier.align(Alignment.TopEnd).size(CloudSpacing.touch)
-                            .semantics { contentDescription = selectLabel },
-                        colors = IconButtonDefaults.iconButtonColors(containerColor = markBackground)) {
-                        FileSelectionMark(selected, Modifier)
-                    }
-                } else IconButton(onClick = { onLong(file) },
-                    modifier = Modifier.align(Alignment.TopEnd).size(CloudSpacing.touch)
-                        .semantics { contentDescription = selectLabel },
-                    colors = IconButtonDefaults.iconButtonColors(containerColor = markBackground)) {
-                    FileSelectionMark(selected, Modifier)
-                }
+        Column(modifier.padding(bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            GridFilePreview(file, thumbnailClient, selected, selectLabel, resolveThumbnail) {
+                if (selectionMode) onClick(file) else onLong(file)
             }
-            Text(file.name, modifier = Modifier.padding(top = 5.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            Text(title, Modifier.fillMaxWidth().padding(start = 2.dp, top = 8.dp, end = 2.dp),
+                textAlign = TextAlign.Center, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp), fontWeight = FontWeight.Medium)
+            if (date != null) Text(date, Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                textAlign = TextAlign.Center, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = metadataStyle.copy(fontSize = 11.sp, lineHeight = 16.sp))
         }
     } else Row(modifier.padding(vertical = if (compact) 0.dp else 4.dp, horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
+        val detail = remember(file, date, locale, searchMatch, searchPath) {
+            val location = if (searchMatch.isNotBlank()) searchPath
+                ?: file.path.substringBeforeLast('/').trim('/').takeIf(String::isNotBlank)?.replace("/", " / ") else null
+            listOfNotNull(location, if (file.directory) null else formatByteSize(file.bytes, locale), date)
+                .joinToString(" · ")
+        }
         FileThumbnail(file, thumbnailClient, Modifier.size(if (compact) 32.dp else 44.dp))
         Column(Modifier.weight(1f).padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 3.dp else 0.dp)) {
             val titleStyle = if (compact) typography.bodyMedium.copy(lineHeight = 18.sp)
                 else typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp)
-            Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = titleStyle, fontWeight = FontWeight.Medium)
+            Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = titleStyle, fontWeight = FontWeight.Medium)
             if (detail.isNotEmpty()) Text(detail, style = if (compact) metadataStyle else metadataStyle.copy(lineHeight = 16.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (compact) 1 else 2,
                 overflow = TextOverflow.Ellipsis)
@@ -257,28 +278,66 @@ private fun FileTile(file: DriveFile, selected: Boolean, thumbnailClient: OkHttp
         if (selectionMode) FileSelectionMark(selected, Modifier.size(CloudSpacing.touch))
         else IconButton(onClick = { onLong(file) },
             modifier = Modifier.size(CloudSpacing.touch).semantics { contentDescription = selectLabel }) {
-            if (compact) Icon(Icons.Outlined.MoreVert, null)
-            else FileSelectionMark(selected, Modifier)
+            FileSelectionMark(selected, Modifier)
+        }
+    }
+}
+
+@Composable
+private fun GridFilePreview(file: DriveFile, thumbnailClient: OkHttpClient?, selected: Boolean, selectLabel: String,
+    resolveThumbnail: (suspend (DriveFile) -> List<String>)?, onSelect: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    var previewLoaded by remember(file, thumbnailClient) { mutableStateOf(false) }
+    val preview = Modifier.fillMaxWidth().aspectRatio(4f / 3f)
+    Box {
+        if (file.directory) {
+            Box(preview.background(colors.surfaceContainerHigh, MaterialTheme.shapes.small),
+                contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ic_cloud_folder), null,
+                    Modifier.fillMaxWidth(0.56f).aspectRatio(28f / 24f), tint = Color.Unspecified)
+            }
+        } else {
+            FileThumbnail(file, thumbnailClient, preview, includeOtherTypes = true, resolveThumbnail = resolveThumbnail,
+                onPreviewLoaded = { previewLoaded = true })
+        }
+        // Compose expands the touch target around the compact corner control.
+        Box(Modifier.align(Alignment.TopEnd).size(32.dp).clip(CircleShape)
+            .toggleable(value = selected, role = Role.Checkbox, onValueChange = { onSelect() })
+            .semantics { contentDescription = selectLabel }, contentAlignment = Alignment.Center) {
+            val mark = if (previewLoaded) Modifier.size(20.dp).background(colors.surface.copy(alpha = 0.92f), CircleShape)
+                else Modifier
+            FileSelectionMark(selected, mark, outlineColor = colors.outline)
         }
     }
 }
 
 @Composable
 internal fun FileThumbnail(file: DriveFile, thumbnailClient: OkHttpClient?, modifier: Modifier,
+    includeOtherTypes: Boolean = false, resolveThumbnail: (suspend (DriveFile) -> List<String>)? = null,
+    onPreviewLoaded: () -> Unit = {},
     onUnavailable: () -> Unit = {},
 ) {
     val kind = file.kind
-    if (kind != FileKind.Image && kind != FileKind.Video) {
+    val media = kind == FileKind.Image || kind == FileKind.Video
+    val listed = remember(file) { file.thumbnailUrls }
+    if (!media && (!includeOtherTypes || listed.isEmpty())) {
         FileArtwork(file.name, kind, modifier)
         return
     }
     val context = LocalContext.current
     var failedUrls by remember(file, thumbnailClient) { mutableStateOf(emptySet<String>()) }
-    val primary = file.thumbnail?.takeUnless(failedUrls::contains)
-        ?: file.alternateThumbnails.firstOrNull { it !in failedUrls }
-    FileArtwork(file.name, kind, modifier) {
-        if (primary != null) {
-            val thumbnail = primary
+    var refreshed by remember(file, thumbnailClient) { mutableStateOf(emptyList<String>()) }
+    var loaded by remember(file, thumbnailClient) { mutableStateOf<String?>(null) }
+    val listedUnavailable = listed.all(failedUrls::contains)
+    if (media && resolveThumbnail != null) {
+        LaunchedEffect(file, thumbnailClient, listedUnavailable) {
+            if (listedUnavailable) refreshed = resolveThumbnail(file)
+        }
+    }
+    val thumbnail = listed.firstOrNull { it !in failedUrls } ?: refreshed.firstOrNull { it !in failedUrls }
+    FileArtwork(file.name, kind, modifier, showIcon = thumbnail == null || loaded != thumbnail) {
+        if (thumbnail != null) {
             val request = remember(context, thumbnail, thumbnailClient) {
                 ImageRequest.Builder(context).data(thumbnail).apply {
                     if (thumbnailClient != null) {
@@ -287,12 +346,12 @@ internal fun FileThumbnail(file: DriveFile, thumbnailClient: OkHttpClient?, modi
                     }
                 }.build()
             }
-            AsyncImage(request, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onError = {
-                failedUrls = failedUrls + thumbnail
-                if (file.thumbnail?.let(failedUrls::contains) != false && file.alternateThumbnails.all(failedUrls::contains)) {
-                    onUnavailable()
-                }
-            })
+            AsyncImage(request, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+                onSuccess = { loaded = thumbnail; onPreviewLoaded() },
+                onError = {
+                    failedUrls = failedUrls + thumbnail
+                    if (listed.all(failedUrls::contains) && refreshed.all(failedUrls::contains)) onUnavailable()
+                })
         }
     }
 }

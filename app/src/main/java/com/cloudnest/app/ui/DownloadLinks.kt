@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.PersistableBundle
 import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -55,7 +56,7 @@ internal fun DownloadLinksSheet(api: BaiduApi, accountId: String, files: List<Dr
             failure = errorMessage(e)
         }
     }
-    fun copy(text: String) = copyDownloadLink(context, text)
+    fun copy(text: String) = copyLink(context, text)
     val results = links
     val available = results?.urls.orEmpty().filterNotNull()
     val canRetry = failure != null || results?.urls?.any { it == null } == true
@@ -108,8 +109,8 @@ internal fun DownloadLinksSheet(api: BaiduApi, accountId: String, files: List<Dr
     }
 }
 
-internal fun copyDownloadLink(context: Context, text: String) {
-    val clip = ClipData.newPlainText(context.getString(R.string.download_links), text)
+internal fun copyLink(context: Context, text: String, @StringRes label: Int = R.string.download_links) {
+    val clip = ClipData.newPlainText(context.getString(label), text)
     clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
     if (android.os.Build.VERSION.SDK_INT < 33) {

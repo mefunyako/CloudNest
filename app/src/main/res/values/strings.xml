@@ -107,7 +107,18 @@
     <string name="current_account">当前账号</string>
     <string name="remove">移除</string>
     <string name="add_account">添加账号</string>
-    <string name="remove_account_title">移除账号？</string>
+    <string name="remove_account_title">移除账号</string>
+    <string name="delete_files_title">删除文件</string>
+    <string name="delete_files_message">确定要删除选中的文件吗？</string>
+    <string name="files_deleted">已删除文件</string>
+    <plurals name="recycle_retention_days">
+        <item quantity="other">%1$d天内可在回收站找回已删除文件。</item>
+    </plurals>
+    <string name="recycle_retention_unknown">可在回收站找回已删除文件。</string>
+    <string name="delete_upload_records_message">确定要删除选中的上传记录吗？</string>
+    <string name="delete_share_transfer_records">删除转存记录</string>
+    <string name="delete_share_transfer_records_message">确定要删除选中的转存记录吗？已转存的网盘文件会保留。</string>
+    <string name="cookie_example" translatable="false">BDUSS=***;STOKEN=***</string>
     <string name="remove_account_message">将从云栖移除「%1$s」，并取消这个账号进行中的传输。</string>
     <string name="sign_out_title">退出百度网盘？</string>
     <string name="sign_out_message">退出登录会取消这个账号进行中的传输。</string>
@@ -116,11 +127,9 @@
     <string name="back">返回</string>
     <string name="open_share">打开分享</string>
     <string name="open_share_link">打开分享链接</string>
-    <string name="open_link">打开链接</string>
     <string name="share_input">百度网盘链接或分享文本</string>
     <string name="share_link_invalid">未识别到百度网盘分享链接</string>
     <string name="clipboard_no_link">剪贴板中没有链接文本</string>
-    <string name="paste_link">粘贴链接</string>
     <string name="home_more">首页更多选项</string>
     <string name="new_folder">新建文件夹</string>
     <string name="upload_files">上传文件</string>
@@ -163,7 +172,6 @@
     <string name="delete_upload_records">删除上传记录</string>
     <string name="delete_local_folders">同时删除本地文件或文件夹</string>
     <string name="delete_local_files">同时删除本地文件</string>
-    <string name="confirm">确定</string>
     <string name="pause_all">全部暂停</string>
     <string name="start_all">全部开始</string>
     <string name="no_upload_tasks">暂无上传任务</string>
@@ -292,8 +300,6 @@
     <string name="descending">降序</string>
     <string name="switch_list_view">切换到列表视图</string>
     <string name="switch_grid_view">切换到网格视图</string>
-    <string name="grid">网格</string>
-    <string name="list">列表</string>
     <string name="back_home">返回首页</string>
     <string name="no_matching_files">未找到匹配的文件</string>
     <string name="empty_folder">文件夹为空</string>
@@ -325,9 +331,6 @@
     <plurals name="recycle_restore_title">
         <item quantity="other">恢复 %1$d 项？</item>
     </plurals>
-    <plurals name="recycle_delete_title">
-        <item quantity="other">永久删除 %1$d 项？</item>
-    </plurals>
     <string name="recycle_restore_message">所选项目将恢复到原来的网盘目录。</string>
     <string name="recycle_delete_message">这项操作会永久删除文件，无法撤销。</string>
     <string name="confirm_delete">确认删除</string>
@@ -338,9 +341,6 @@
     <string name="shares_empty">暂无分享记录</string>
     <string name="share_expires_at">有效期至 %1$s</string>
     <string name="share_again">再次分享</string>
-    <plurals name="shares_cancel_title">
-        <item quantity="other">取消 %1$d 项分享？</item>
-    </plurals>
     <string name="shares_cancel_message">取消后，持有链接的人将无法通过这些链接访问文件。</string>
     <plurals name="shares_canceled">
         <item quantity="other">已取消 %1$d 项分享</item>
@@ -348,6 +348,8 @@
     <string name="share_one_day">1 天</string>
     <string name="share_one_week">7 天</string>
     <string name="share_forever">永久</string>
+    <string name="share_expiry_unknown">有效期未知</string>
+    <string name="share_size_calculating">正在统计大小…</string>
     <string name="share_expiration">分享有效期</string>
     <string name="share_code">提取码</string>
     <string name="share_custom">自定义</string>
@@ -363,11 +365,11 @@
     <string name="offline_download">离线下载</string>
     <string name="offline_refresh">刷新离线任务</string>
     <string name="offline_add">新建离线任务</string>
-    <string name="offline_empty_help">添加链接，百度网盘会将文件保存到你选择的网盘文件夹。</string>
     <string name="offline_source">下载链接</string>
     <string name="offline_source_hint">支持HTTP、HTTPS、FTP、磁力链和电驴链接，换行可添加多个。</string>
     <string name="offline_submit">提交任务</string>
     <string name="offline_submitted">离线任务已提交</string>
+    <string name="offline_submit_unconfirmed">百度未确认提交结果，请刷新任务列表后再试。</string>
     <string name="offline_delete_task">删除记录</string>
     <string name="offline_delete_drive_files">同时将对应网盘文件移到回收站</string>
     <string name="offline_delete_files_unavailable">无法确认任务对应的网盘文件，已保留任务记录。</string>
@@ -385,5 +387,63 @@
     <string name="save_to">保存到</string>
     <string name="offline_invalid_line">第 %1$d 行不是有效的下载链接。</string>
     <string name="offline_batch_submitted">已提交 %1$d 个离线任务</string>
-    <string name="offline_batch_partial">已提交 %1$d 项，%2$d 项未提交。%3$s</string>
+    <string name="offline_batch_partial">已提交 %1$d 项，还剩 %2$d 项。%3$s</string>
+    <string name="share_transfer_history">转存记录</string>
+    <string name="share_single_open">单个打开</string>
+    <string name="share_batch_transfer">批量转存</string>
+    <string name="share_clipboard_recognized">已识别剪贴板链接</string>
+    <string name="share_paste_again">重新粘贴</string>
+    <string name="paste">粘贴</string>
+    <string name="share_clear">清空</string>
+    <string name="share_link_label">分享链接</string>
+    <string name="share_auto_code">已自动识别</string>
+    <string name="share_code_incomplete">请输入完整的四位提取码</string>
+    <string name="share_recent">最近打开</string>
+    <string name="share_no_recent">暂无最近打开的分享</string>
+    <string name="share_clear_recent">清空最近打开的分享？</string>
+    <string name="share_saved">已转存</string>
+    <string name="share_not_saved">未转存</string>
+    <string name="share_transfer_expired">分享失效</string>
+    <string name="share_available">有效</string>
+    <string name="share_no_transfers">暂无转存记录</string>
+    <string name="share_saved_counts">已转存 %1$d 项 · 跳过 %2$d 项</string>
+    <string name="share_transfer_attention">需处理</string>
+    <string name="share_conflict_label">同名处理</string>
+    <string name="share_conflict_smart">智能处理</string>
+    <string name="share_conflict_skip">同名跳过</string>
+    <string name="share_conflict_keep">保留两者</string>
+    <string name="share_conflict_overwrite">覆盖同名</string>
+    <string name="share_scan">扫码添加</string>
+    <string name="share_scan_title">扫一扫</string>
+    <string name="share_scan_hint">将分享二维码放入框内</string>
+    <string name="share_scan_photo">从相册选择</string>
+    <string name="share_photo_no_code">图片中未识别到二维码</string>
+    <string name="share_batch_paste">粘贴多条分享链接</string>
+    <string name="share_batch_hint">每行一条链接，也可粘贴整段分享文本</string>
+    <string name="share_batch_clipboard">从剪贴板粘贴</string>
+    <string name="share_recognized_count">已识别 %1$d 条</string>
+    <string name="share_available_count">可转存 %1$d 条</string>
+    <string name="share_batch_empty">粘贴链接后，可在这里勾选要转存的分享</string>
+    <string name="share_checking">正在验证</string>
+    <string name="share_code_required">需提取码</string>
+    <string name="share_can_save">可转存</string>
+    <string name="share_no_files">分享中没有文件</string>
+    <string name="share_code_value">码 %1$s</string>
+    <string name="share_selected_links">已选 %1$d 条</string>
+    <string name="share_estimated_space">预计占用 %1$s</string>
+    <string name="share_batch_finished">已处理 %1$d 条分享，可在转存记录中查看</string>
+    <string name="share_images">图片</string>
+    <string name="share_documents">文档</string>
+    <string name="share_folders">文件夹</string>
+    <string name="share_received_title">网盘分享</string>
+    <string name="share_search_placeholder">搜索此分享内的文件</string>
+    <string name="share_search_all">整个分享</string>
+    <string name="share_search_folder">当前文件夹</string>
+    <string name="share_all_files">全部文件</string>
+    <string name="share_search_matches">找到 %1$d 项</string>
+    <string name="share_cancel_selection">取消选择</string>
+    <string name="share_selected_size">共 %1$s</string>
+    <string name="share_save_to_drive">转存到网盘</string>
+    <string name="share_clipboard_label">剪贴板</string>
+    <string name="share_owner_title">%1$s的分享</string>
 </resources>

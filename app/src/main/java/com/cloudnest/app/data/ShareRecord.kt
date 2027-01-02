@@ -4,6 +4,7 @@ import com.cloudnest.app.R
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.SecureRandom
+import java.time.Instant
 
 internal val shareCodePattern = Regex("[A-Za-z0-9]{4}")
 
@@ -25,6 +26,16 @@ internal enum class ShareStatus(val label: Int) {
 
 internal data class ShareSource(val id: Long, val path: String = "")
 
+private fun JSONObject.shareRecordLink(): ShareLink? {
+    val url = optString("shortlink")
+    return ShareLink.parse(if (url.startsWith("http://")) "https://${url.removePrefix("http://")}" else url)
+}
+
+internal fun JSONObject.matchesShareRecord(link: ShareLink, shareId: String): Boolean {
+    val recordId = optString("shareId").takeUnless { isNull("shareId") }.orEmpty()
+    return if (shareId.isNotBlank() && recordId.isNotBlank()) recordId == shareId else shareRecordLink()?.shortCode == link.shortCode
+}
+
 internal data class ShareRecord(
     val id: String,
     val name: String,
@@ -36,7 +47,7 @@ internal data class ShareRecord(
     val sources: List<ShareSource> = emptyList(),
     val sourceHint: String = "",
 ) {
-    val shortCode: String? get() = ShareLink.parse(text)?.shortCode
+    val shortCode: String? = ShareLink.parse(text)?.shortCode
     val keys: List<String> get() = listOfNotNull(shareId.takeIf(String::isNotEmpty)?.let { "id:$it" },
         shortCode?.let { "link:$it" })
 
@@ -58,14 +69,9 @@ internal data class ShareRecord(
             json.optString("sourceHint"))
 
         fun remote(json: JSONObject, now: Long): ShareRecord? {
-            val remaining = json.optLong("expiredTime")
-            val expires = when {
-                json.optInt("expiredType") == -1 || remaining < 0 -> now - 1
-                remaining > 0 -> now + remaining * 1000
-                else -> 0
-            }
-            val rawLink = json.optString("shortlink")
-            val link = ShareLink.parse(if (rawLink.startsWith("http://")) "https://${rawLink.removePrefix("http://")}" else rawLink)
+            val expires = if (json.optInt("expiredType") == -1 || json.optLong("expiredTime") < 0) now - 1
+                else readShareRecordExpiry(json, Instant.ofEpochMilli(now)).historyDeadline()
+            val link = json.shareRecordLink()
             val shareId = json.optString("shareId").takeIf { it.toLongOrNull()?.let { id -> id > 0 } == true }.orEmpty()
             val id = shareId.ifBlank { link?.shortCode ?: return null }
             val sourceHint = json.optString("typicalPath").takeIf { it.startsWith('/') }.orEmpty()
@@ -73,7 +79,7 @@ internal data class ShareRecord(
                 .ifBlank { json.optString("name").ifBlank { "百度网盘分享" } }
             val created = json.optLong("ctime", json.optLong("createTime"))
             val code = json.optString("passwd").takeIf { !json.isNull("passwd") && shareCodePattern.matches(it) }
-            val text = link?.outputUrl(link.code.ifBlank { code.orEmpty() }).orEmpty()
+            val text = link?.outputUrlWithCode(link.code.ifBlank { code.orEmpty() }).orEmpty()
             val ids = json.optJSONArray("fsIds")?.let { values ->
                 (0 until values.length()).map { values.optString(it).toLongOrNull() ?: 0 }.distinct()
             }.orEmpty()

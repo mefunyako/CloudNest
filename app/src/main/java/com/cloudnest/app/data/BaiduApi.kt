@@ -47,9 +47,12 @@ private val pcs = "https://pcs.baidu.com".toHttpUrl()
 private const val WEB_APP = "250528"
 private const val PCS_APP = "266719"
 private const val PAGE_SIZE = 100
+private const val STATISTICS_PAGE_SIZE = 1_000
 private const val USER_AGENT = "pan.baidu.com"
 private const val WEB_AGENT = "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36"
 private const val NETDISK_AGENT = "netdisk;P2SP;3.0.0.8;netdisk;11.12.3;ANG-AN00;android-android;10.0;JSbridge4.4.0;jointBridge;1.1.0;"
+private const val OFFLINE_REQUEST_TIMEOUT_MS = 18_000L
+private const val MAGNET_INFO_TIMEOUT_MS = 6_000L
 
 private fun HttpUrl.endpoint(path: String, vararg pairs: Pair<String, String>): HttpUrl =
     newBuilder().encodedPath(path).apply { pairs.forEach { (key, value) -> addQueryParameter(key, value) } }.build()
@@ -104,6 +107,11 @@ private suspend fun JSONObject.driveFiles(): List<DriveFile> = withContext(Dispa
     jsonObjects(optJSONArray("list")).map(DriveFile::from)
 }
 
+internal suspend fun JSONObject.directoryStatisticsPage(): DrivePage {
+    val count = optJSONArray("list")?.length() ?: throw IOException("百度网盘未返回目录列表")
+    return DrivePage(driveFiles(), count >= STATISTICS_PAGE_SIZE || hasMore(false))
+}
+
 internal suspend fun enrichFileMetadata(files: List<DriveFile>, fetch: suspend () -> List<JSONObject>): List<DriveFile> {
     fun key(file: DriveFile) = file.path.takeIf(String::isNotBlank)
     val records = try {
@@ -127,11 +135,13 @@ internal suspend fun enrichFileMetadata(files: List<DriveFile>, fetch: suspend (
                 path = detail.path.ifBlank { file.path },
                 name = detail.name.ifBlank { file.name },
                 directory = if (record.has("isdir") && !record.isNull("isdir")) detail.directory else file.directory,
-                bytes = record.optLong("size", file.bytes),
+                bytes = detail.bytes.takeIf { detail.hasKnownSize } ?: file.bytes,
                 modified = detail.modified.takeIf { it > 0 } ?: file.modified,
                 thumbnail = detail.thumbnail ?: file.thumbnail,
                 storedAt = detail.storedAt.takeIf { it > 0 } ?: file.storedAt,
                 alternateThumbnails = if (detail.thumbnail == null) file.alternateThumbnails else detail.alternateThumbnails,
+                md5 = detail.md5 ?: file.md5,
+                hasKnownSize = detail.hasKnownSize || file.hasKnownSize,
             )
         } ?: file
     }
@@ -143,6 +153,9 @@ internal fun verifiedShareCookie(cookies: List<Cookie>, randsk: String): String?
         it.name == "BDCLND" && it.value.isNotBlank() && it.expiresAt > System.currentTimeMillis() && it.matches(transfer)
     }?.value ?: randsk.takeIf(String::isNotBlank)?.let { java.net.URLEncoder.encode(it, "UTF-8") }
 }
+
+private fun DriveSession.cookieForShare(verified: String): String =
+    if (verified.isEmpty()) cookie else "$cookie; BDCLND=$verified"
 
 private fun HttpUrl.trustedBaidu(): Boolean =
     isHttps && port == 443 && username.isEmpty() && password.isEmpty() &&
@@ -170,6 +183,7 @@ internal fun HttpUrl.canExport(): Boolean {
 
 internal fun OkHttpClient.baiduMediaClient(session: DriveSession, agent: String = USER_AGENT,
     boundedRange: Boolean = false, thumbnail: Boolean = false,
+    referer: String = pan.toString(), verifiedShareCookie: String = "",
 ): OkHttpClient = newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
@@ -185,10 +199,10 @@ internal fun OkHttpClient.baiduMediaClient(session: DriveSession, agent: String 
                     else -> agent
                 }
                 val headers = request.newBuilder().removeHeader("Cookie").header("User-Agent", userAgent)
-                headers.header("Referer", "https://pan.baidu.com/")
+                headers.header("Referer", referer)
                 if (url.host == "pan.baidu.com" || url.host == "pcs.baidu.com" ||
                         url.host.endsWith(".pcs.baidu.com") || (thumbnail && url.host == "pcsdata.baidu.com")) {
-                    headers.header("Cookie", session.cookie)
+                    headers.header("Cookie", if (url.host == pan.host) session.cookieForShare(verifiedShareCookie) else session.cookie)
                 }
                 val response = chain.proceed(headers.build())
                 if (!response.isRedirect) return@addInterceptor response
@@ -218,12 +232,26 @@ class BaiduApi private constructor(private val store: SessionStore, private val 
     internal fun thumbnailClient(session: DriveSession): OkHttpClient = client.baiduMediaClient(session, thumbnail = true)
         .newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
 
+    internal fun shareThumbnailClient(session: DriveSession, link: ShareLink, access: WebShareAccess): OkHttpClient =
+        client.baiduMediaClient(session, thumbnail = true,
+            referer = pan.endpoint("/s/1${link.shortCode}").toString(), verifiedShareCookie = access.verifiedCookie)
+            .newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
+
+    private val offlineClient by lazy {
+        client.newBuilder().callTimeout(OFFLINE_REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS).build()
+    }
+    private val offlineAddClient by lazy { offlineClient.newBuilder().retryOnConnectionFailure(false).build() }
+    private val magnetInfoClient by lazy {
+        offlineClient.newBuilder().callTimeout(MAGNET_INFO_TIMEOUT_MS, TimeUnit.MILLISECONDS).build()
+    }
+
     private suspend fun json(
         url: HttpUrl,
         body: RequestBody? = null,
         cookie: String = "",
         referer: String? = null,
         userAgent: String = if (cookie.isEmpty()) USER_AGENT else WEB_AGENT,
+        requestClient: OkHttpClient = client,
         onCookies: ((List<Cookie>) -> Unit)? = null,
     ): JSONObject = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(url).header("User-Agent", userAgent)
@@ -233,7 +261,7 @@ class BaiduApi private constructor(private val store: SessionStore, private val 
         }
         referer?.let { request.header("Referer", it) }
         body?.let { request.post(it) }
-        client.newCall(request.build()).await().use { response ->
+        requestClient.newCall(request.build()).await().use { response ->
             val result = try {
                 JSONObject(response.body.string())
             } catch (_: org.json.JSONException) {
@@ -327,13 +355,19 @@ class BaiduApi private constructor(private val store: SessionStore, private val 
             // The web listing includes Baidu's generated thumbnails.
             web(session, "/api/list", *common, *pageArgs)
         } catch (_: DriveError) {
-            json(pan.endpoint("/api/list", *common, "clienttype" to "0", *pageArgs),
-                cookie = session.cookie, userAgent = NETDISK_AGENT)
+            netdiskDirectoryListing(session, *common, *pageArgs)
         }
         val files = data.driveFiles()
         val visible = if (folders) files.filter(DriveFile::directory) else files
         return DrivePage(visible, files.size >= PAGE_SIZE)
     }
+
+    internal suspend fun listForStatistics(session: DriveSession, path: String, page: Int): DrivePage =
+        netdiskDirectoryListing(session, "dir" to path, "order" to "name", "desc" to "0",
+            "num" to STATISTICS_PAGE_SIZE.toString(), "page" to page.toString()).directoryStatisticsPage()
+
+    private suspend fun netdiskDirectoryListing(session: DriveSession, vararg args: Pair<String, String>): JSONObject =
+        json(pan.endpoint("/api/list", *args, "clienttype" to "0"), cookie = session.cookie, userAgent = NETDISK_AGENT)
 
     suspend fun search(session: DriveSession, query: String): DrivePage {
         val data = pcsApi(session.cookie, "file", "search", "path" to "/", "wd" to query, "re" to "1")
@@ -371,6 +405,22 @@ class BaiduApi private constructor(private val store: SessionStore, private val 
         val entries = targets.map { (from, to) -> JSONObject().put("from", from).put("to", to) }
         val data = pcsBatch(session.cookie, "move", entries)
         jsonObjects(data.optJSONObject("extra")?.optJSONArray("list")).forEach { it.checked() }
+    }
+
+    internal suspend fun moveStagedShareItem(session: DriveSession, bdstoken: String, path: String,
+        target: String, name: String, overwrite: Boolean,
+    ) {
+        val entry = JSONObject().put("path", path).put("dest", target).put("newname", name)
+            .put("ondup", if (overwrite) "overwrite" else "fail")
+        val result = json(pan.endpoint("/api/filemanager", "opera" to "move", "async" to "2", "onnest" to "fail",
+            "bdstoken" to bdstoken, "newVerify" to "1", "clienttype" to "0", "app_id" to WEB_APP, "web" to "1"),
+            form("filelist" to JSONArray(listOf(entry)).toString()), session.cookie, referer = "https://pan.baidu.com/disk/main")
+        checkShareOperationItems(result)
+        val task = shareTransferTaskId(result) ?: return
+        awaitShareOperation("暂存文件移动") {
+            json(pan.endpoint("/share/taskquery", "taskid" to task, "clienttype" to "0", "app_id" to WEB_APP, "web" to "1"),
+                cookie = session.cookie, referer = "https://pan.baidu.com/disk/main")
+        }
     }
 
     suspend fun fileMetadata(session: DriveSession, files: List<DriveFile>): List<DriveFile> {
@@ -572,13 +622,26 @@ class BaiduApi private constructor(private val store: SessionStore, private val 
         }
     }
 
-    private suspend fun offlineRequest(session: DriveSession, method: String, vararg args: Pair<String, String>,
-        magnetForm: Boolean = false,
-    ): JSONObject {
+    private suspend fun offlineRequest(session: DriveSession, method: String, vararg args: Pair<String, String>): JSONObject {
         val path = "/rest/2.0/services/cloud_dl"
         val fields = arrayOf("method" to method, "app_id" to WEB_APP, *args)
-        return if (magnetForm) json(pan.endpoint(path), form(*fields), session.cookie).payload()
-        else json(pan.endpoint(path, *fields), form(), session.cookie).payload()
+        val magnetInfo = method == "query_magnetinfo"
+        val url = if (magnetInfo) pan.endpoint(path) else pan.endpoint(path, *fields)
+        val body = when (method) {
+            "query_magnetinfo" -> form(*fields)
+            "query_task" -> null
+            else -> "".toRequestBody()
+        }
+        val requestClient = when (method) {
+            "query_magnetinfo" -> magnetInfoClient
+            "add_task" -> offlineAddClient
+            else -> offlineClient
+        }
+        val timeout = if (magnetInfo) MAGNET_INFO_TIMEOUT_MS else OFFLINE_REQUEST_TIMEOUT_MS
+        // The coroutine also bounds time spent waiting in the shared OkHttp dispatcher.
+        return withTimeoutOrNull(timeout) {
+            json(url, body, session.cookie, requestClient = requestClient).payload().checked()
+        } ?: throw IOException("连接百度网盘超时，请重试")
     }
 
     internal suspend fun offlineTasks(primary: DriveSession, start: Int): OfflinePage = OfflinePage.from(
@@ -586,30 +649,40 @@ class BaiduApi private constructor(private val store: SessionStore, private val 
             "status" to "255", "need_task_info" to "1"), start)
 
     internal suspend fun offlineTaskDetails(session: DriveSession, ids: List<Long>): Map<Long, OfflineTask> {
-        val records = json(pan.endpoint("/rest/2.0/services/cloud_dl", "method" to "query_task", "app_id" to WEB_APP,
-            "op_type" to "1", "task_ids" to ids.joinToString(",")), cookie = session.cookie)
-        return OfflinePage.from(records.payload(), 0).tasks.associateBy(OfflineTask::id)
+        if (ids.isEmpty()) return emptyMap()
+        val records = offlineRequest(session, "query_task", "op_type" to "1", "task_ids" to ids.joinToString(","))
+        return OfflinePage.from(records, 0).tasks.associateBy(OfflineTask::id)
     }
 
     internal suspend fun offlineFolders(primary: DriveSession, path: String, page: Int): DrivePage =
         list(primary, path, page, "name", false, folders = true)
 
-    internal suspend fun addOfflineTask(primary: DriveSession, input: String, folder: String): Long {
+    internal suspend fun addOfflineTask(primary: DriveSession, input: String, folder: String): OfflineTask {
         val source = normalizeOfflineSource(input) ?: throw IOException("离线下载链接无效")
-        val indices = if (source.startsWith("magnet:")) {
-            val count = try {
+        val magnetFiles = if (source.startsWith("magnet:")) {
+            try {
                 offlineRequest(primary, "query_magnetinfo", "source_url" to source, "save_path" to folder,
-                    "type" to "4", magnetForm = true).optJSONArray("magnet_info")?.length() ?: 0
+                    "type" to "4").optJSONArray("magnet_info")
             } catch (e: DriveError) {
                 // Some resources can be added before the cloud service has returned their metadata.
                 if (e.code in setOf("-6", "110", "111", "31045", "36004")) throw e
-                0
+                null
+            } catch (_: IOException) {
+                null
             }
-            (1..count).joinToString(",")
-        } else ""
-        return offlineRequest(primary, "add_task", "task_from" to "0", "source_url" to source,
-            "save_path" to folder, "selected_idx" to indices).offlineTaskId()
-            ?: throw IOException("百度未返回离线下载任务编号，请先刷新任务列表")
+        } else null
+        val indices = (1..(magnetFiles?.length() ?: 0)).joinToString(",")
+        val id = try {
+            offlineRequest(primary, "add_task", "task_from" to "0", "source_url" to source,
+                "save_path" to folder, "selected_idx" to indices).offlineTaskId()
+        } catch (e: DriveError) {
+            throw e
+        } catch (e: IOException) {
+            throw OfflineSubmissionUnconfirmed(e)
+        } ?: throw OfflineSubmissionUnconfirmed()
+        return OfflineTask(id, "", folder, status = 1,
+            size = magnetFiles?.offlineMagnetSize() ?: source.offlineEd2kSize()?.takeIf { it > 0 } ?: -1L,
+            finished = 0, sourceUrl = source, createdAt = 0)
     }
 
     internal suspend fun deleteOfflineTask(session: DriveSession, task: OfflineTask, deleteFiles: Boolean) {
@@ -661,13 +734,28 @@ class BaiduApi private constructor(private val store: SessionStore, private val 
         }
     }
 
-    internal suspend fun myShares(session: DriveSession, page: Int): ShareRecordPage {
+    private suspend fun shareRecords(session: DriveSession, page: Int): Pair<List<JSONObject>, Boolean> {
         val reply = json(pan.endpoint("/share/record", "page" to page.toString(), "order" to "time", "desc" to "1"),
             cookie = session.cookie, referer = "https://pan.baidu.com/disk/main").payload()
-        val raw = jsonObjects(reply.optJSONArray("list"))
+        val records = jsonObjects(reply.optJSONArray("list"))
+        return records to reply.hasMore(records.isNotEmpty())
+    }
+
+    internal suspend fun myShares(session: DriveSession, page: Int): ShareRecordPage {
+        val (records, more) = shareRecords(session, page)
         val now = System.currentTimeMillis()
-        val more = reply.hasMore(raw.isNotEmpty())
-        return ShareRecordPage(raw.mapNotNull { ShareRecord.remote(it, now) }, more)
+        return ShareRecordPage(records.mapNotNull { ShareRecord.remote(it, now) }, more)
+    }
+
+    internal suspend fun ownedShareExpiry(session: DriveSession, link: ShareLink, shareId: String): ShareExpiry? {
+        val seen = hashSetOf<Pair<String, String>>()
+        var page = 1
+        while (true) {
+            val (records, more) = shareRecords(session, page++)
+            val match = records.firstOrNull { it.matchesShareRecord(link, shareId) }
+            if (match != null) return readShareRecordExpiry(match)
+            if (!more || !seen.addAll(records.map { it.optString("shareId") to it.optString("shortlink") })) return null
+        }
     }
 
     internal suspend fun cancelShares(session: DriveSession, ids: List<Long>) {
@@ -763,30 +851,85 @@ class BaiduApi private constructor(private val store: SessionStore, private val 
             .firstOrNull { it.toLongOrNull()?.let { number -> number > 0 } == true }.orEmpty()
         val actual = data.optString("pwd").takeIf { !data.isNull("pwd") && shareCodePattern.matches(it) }
             ?: link.code.ifBlank { password }
-        return CreatedShare(id, link.outputUrl(actual))
+        return CreatedShare(id, link.outputUrlWithCode(actual))
     }
 
-    suspend fun shared(session: DriveSession, link: ShareLink, code: String, dir: String, page: Int,
+    internal suspend fun shared(session: DriveSession, link: ShareLink, dir: String, page: Int,
         previous: SharedFolder? = null): SharedFolder {
         val access = previous?.webAccess
         val token = access?.bdstoken ?: accountWebToken(session)
-        val verified = access?.verifiedCookie ?: verifyWebShare(session, link, code, token)
-        val data = try {
-            json(pan.endpoint("/share/list", "app_id" to WEB_APP, "channel" to "chunlei", "web" to "5",
-                "shorturl" to link.shortCode, "bdstoken" to token, *webShareListLocation(dir),
-                "page" to page.toString(), "num" to PAGE_SIZE.toString(), "order" to "name", "desc" to "0"),
-                cookie = session.cookieForShare(verified), referer = link.url.toString()).payload()
+        val verified = access?.verifiedCookie ?: verifyWebShare(session, link, token)
+        suspend fun listShare(webVersion: String, vararg location: Pair<String, String>) =
+            json(pan.endpoint("/share/list", "app_id" to WEB_APP, "channel" to "chunlei", "web" to webVersion,
+                "bdstoken" to token, *location, "page" to page.toString(), "num" to PAGE_SIZE.toString(),
+                "order" to "name", "desc" to "0"), cookie = session.cookieForShare(verified), referer = link.url.toString())
+        val reply = try {
+            listShare("5", "shorturl" to link.shortCode, *webShareListLocation(dir))
         } catch (e: DriveError) {
-            if (code.isBlank() && e.code in setOf("9019", "-9")) {
-                throw DriveError(e.code, "输入四位提取码后将自动加载分享（${e.code}）")
+            if (dir != "/" && e.code in setOf("2", "-9") && access != null &&
+                access.owner.isNotBlank() && access.shareId.isNotBlank()) {
+                listShare("1", "uk" to access.owner, "shareid" to access.shareId, "dir" to dir,
+                    "showempty" to "0", "view_mode" to "1", "clienttype" to "0")
+            } else {
+                if (link.code.isBlank() && e.code in setOf("9019", "-9")) {
+                    throw DriveError(e.code, "输入四位提取码后可重试打开分享（${e.code}）")
+                }
+                if (e.code == "2") throw DriveError(e.code, "百度未接受分享列表请求，请检查链接后重试（2）")
+                throw e
             }
-            if (e.code == "2") throw DriveError(e.code, "百度未接受分享列表请求，请检查链接后重试（2）")
-            throw e
         }
+        val data = reply.payload()
         val files = data.driveFiles()
         val more = data.hasMore(files.size >= PAGE_SIZE)
-        return SharedFolder(files, more, readWebShareAccess(data, token, verified, access))
+        val title = if (dir == "/") data.optString("title").trimEnd('/').substringAfterLast('/')
+            .takeIf { it.isNotBlank() && it != "null" } ?: previous?.title else previous?.title
+        val existing = previous?.metadata ?: ShareMetadata()
+        val metadata = if (dir == "/") existing.fillingMissing(readShareMetadata(data))
+            .let { if (reply === data) it else it.fillingMissing(readShareMetadata(reply)) } else existing
+        val pageAccess = readWebShareAccess(data, token, verified, access)
+        return SharedFolder(files, more, readWebShareAccess(reply, token, verified, pageAccess), title, metadata)
     }
+
+    internal suspend fun shareOwner(session: DriveSession, link: ShareLink, access: WebShareAccess): ShareMetadata {
+        if (access.owner.isBlank()) return ShareMetadata()
+        val auth = session.copy(cookie = session.cookieForShare(access.verifiedCookie))
+        val reply = web(auth, "/pcloud/user/getinfo", "method" to "userinfo", "query_uk" to access.owner,
+            referer = link.url.toString())
+        return readShareOwner(reply, access.owner)
+    }
+
+    internal suspend fun shareLinkMetadata(session: DriveSession, link: ShareLink, access: WebShareAccess): ShareMetadata {
+        val auth = session.copy(cookie = session.cookieForShare(access.verifiedCookie))
+        val url = link.displayUrl.toHttpUrl()
+        val reply = web(auth, "/api/shorturlinfo", "shorturl" to url.pathSegments.last(),
+            "requestSource" to "share", "bdstoken" to access.bdstoken, referer = url.toString())
+        val data = reply.payload()
+        val returned = readWebShareAccess(reply, access.bdstoken, access.verifiedCookie,
+            readWebShareAccess(data, access.bdstoken, access.verifiedCookie, null))
+        if (access.shareId.isNotBlank() && returned.shareId != access.shareId) return ShareMetadata()
+        return readShareMetadata(data).let { if (reply === data) it else it.fillingMissing(readShareMetadata(reply)) }
+    }
+
+    internal suspend fun sharePageMetadata(session: DriveSession, link: ShareLink, access: WebShareAccess): ShareMetadata =
+        withContext(Dispatchers.IO) {
+            var url = link.outputUrl.toHttpUrl()
+            var referer = "https://pan.baidu.com/disk/main"
+            val cookie = session.cookieForShare(access.verifiedCookie)
+            repeat(4) {
+                val request = Request.Builder().url(url)
+                    .header("User-Agent", WEB_AGENT).header("Referer", referer).header("Cookie", cookie).build()
+                val next = client.newCall(request).await().use { response ->
+                    if (response.isSuccessful) return@withContext readSharePageMetadata(
+                        response.peekBody(2_097_152L).string(), access.shareId, link.shortCode)
+                    if (!response.isRedirect) return@withContext ShareMetadata()
+                    response.header("Location")?.let(url::resolve)
+                }
+                if (next == null || !next.isHttps || next.host != pan.host || next.port != pan.port) return@withContext ShareMetadata()
+                referer = url.toString()
+                url = next
+            }
+            ShareMetadata()
+        }
 
     private suspend fun accountWebToken(session: DriveSession): String {
         val params = web(session, "/api/gettemplatevariable", "fields" to "[\"bdstoken\"]")
@@ -803,24 +946,40 @@ class BaiduApi private constructor(private val store: SessionStore, private val 
         val auth = session.copy(cookie = session.cookieForShare(access.verifiedCookie))
         val result = web(auth, "/share/transfer", "shareid" to access.shareId, "from" to access.owner, "bdstoken" to bdstoken,
             referer = link.url.toString(), body = form("fsidlist" to JSONArray(ids).toString(), "path" to target))
-        jsonObjects(result.optJSONArray("info")).forEach { it.checked() }
-        val task = result.optString("taskid")
-        if (task.isBlank() || task == "0") return
-        repeat(30) {
-            delay(1500)
-            val status = web(auth, "/share/taskquery", "taskid" to task, "bdstoken" to bdstoken)
-            when (status.optString("status")) {
-                "success" -> return
-                "failed", "fail" -> throw IOException("分享转存失败")
-            }
+        checkShareOperationItems(result)
+        if ((result.optJSONObject("extra")?.optJSONArray("list")?.length() ?: 0) > 0) return
+        val task = shareTransferTaskId(result) ?: return
+        awaitShareOperation("分享转存") {
+            web(auth, "/share/taskquery", "taskid" to task, "shareid" to access.shareId,
+                "from" to access.owner, "bdstoken" to bdstoken, referer = link.url.toString())
         }
-        throw IOException("百度网盘仍在处理转存，请稍后刷新目标文件夹")
     }
 
-    private fun DriveSession.cookieForShare(verified: String): String =
-        if (verified.isEmpty()) cookie else "$cookie; BDCLND=$verified"
+    private fun checkShareOperationItems(result: JSONObject) {
+        for (items in listOf(result.optJSONArray("info"), result.optJSONArray("list"), result.optJSONObject("extra")?.optJSONArray("list"))) {
+            jsonObjects(items).forEach { it.checked() }
+        }
+    }
 
-    private suspend fun verifyWebShare(session: DriveSession, link: ShareLink, code: String, bdstoken: String): String {
+    private suspend fun awaitShareOperation(operation: String, query: suspend () -> JSONObject) {
+        repeat(30) {
+            delay(1500)
+            val status = query()
+            checkShareOperationItems(status)
+            val taskError = status.optString("task_errno")
+            if (taskError.isNotBlank() && taskError != "0" && taskError != "null") {
+                throw DriveError(taskError, "${operation}失败（$taskError）")
+            }
+            when (status.optString("status")) {
+                "success" -> return
+                "failed", "fail" -> throw IOException("${operation}失败")
+            }
+        }
+        throw IOException("百度网盘仍在处理${operation}，请稍后刷新目标文件夹")
+    }
+
+    private suspend fun verifyWebShare(session: DriveSession, link: ShareLink, bdstoken: String): String {
+        val code = link.code
         if (code.isBlank()) return ""
         var cookies = emptyList<Cookie>()
         val reply = json(pan.endpoint("/share/verify", "app_id" to WEB_APP, "channel" to "chunlei",

@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,10 +29,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -60,9 +64,6 @@ import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator as MiuixLinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults as MiuixProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Surface as MiuixSurface
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.AppSettings
-import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.theme.Colors as MiuixColors
@@ -181,9 +182,12 @@ internal fun LoadingSpinner(modifier: Modifier = Modifier) {
     )
 }
 
-private val navigationSymbolIcons = mapOf(
-    0 to MiuixIcons.Symbol.HomeScreen,
-    2 to MiuixIcons.Symbol.AppSettings,
+private data class NavigationIcon(val outline: Int, val filled: Int)
+
+private val navigationIcons = listOf(
+    NavigationIcon(R.drawable.ic_home_nav, R.drawable.ic_home_nav_selected),
+    NavigationIcon(R.drawable.ic_transfer_nav, R.drawable.ic_transfer_nav_selected),
+    NavigationIcon(R.drawable.ic_settings_nav, R.drawable.ic_settings_nav_selected),
 )
 
 @Composable
@@ -199,8 +203,7 @@ internal fun PillNavigation(selected: Int, labelsVisible: Boolean, liquid: Boole
             val labels = listOf(stringResource(R.string.nav_home), stringResource(R.string.nav_transfers),
                 stringResource(R.string.nav_settings))
             PillTabStrip(labels, selected, navigate, enabled, compact = false, vertical = false,
-                vectorIcons = null, painterIcons = mapOf(1 to painterResource(R.drawable.ic_transfer_nav)),
-                symbolIcons = navigationSymbolIcons, labelsVisible = labelsVisible)
+                icons = navigationIcons, labelsVisible = labelsVisible)
         }
     }
 }
@@ -221,17 +224,15 @@ internal fun PillTabs(
 
 @Composable
 private fun PillTabStrip(labels: List<String>, selected: Int, onSelect: (Int) -> Unit,
-    enabled: Boolean, compact: Boolean, vertical: Boolean, vectorIcons: Map<Int, ImageVector>? = null,
-    painterIcons: Map<Int, androidx.compose.ui.graphics.painter.Painter> = emptyMap(),
-    symbolIcons: Map<Int, VariableSymbol> = emptyMap(),
-    labelsVisible: Boolean = true,
+    enabled: Boolean, compact: Boolean, vertical: Boolean,
+    icons: List<NavigationIcon> = emptyList(), labelsVisible: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     val spacing = 4.dp
-    val position = if (vectorIcons != null || painterIcons.isNotEmpty() || symbolIcons.isNotEmpty()) rememberFilterIndicatorPosition(selected, labels.size)
+    val position = if (icons.isNotEmpty()) rememberFilterIndicatorPosition(selected, labels.size)
         else animateFloatAsState(selected.toFloat(), CloudMotion.tween(CloudMotion.navigation), label = "pill indicator")
     val option: @Composable (Int, Modifier) -> Unit = { index, itemModifier ->
-        PillOption(labels[index], vectorIcons?.get(index), painterIcons[index], symbolIcons[index], index == selected, { onSelect(index) },
+        PillOption(labels[index], icons.getOrNull(index), index == selected, { onSelect(index) },
             itemModifier, enabled, compact, vertical, labelsVisible)
     }
     Box(Modifier.fillMaxWidth().padding(5.dp)) {
@@ -245,7 +246,7 @@ private fun PillTabStrip(labels: List<String>, selected: Int, onSelect: (Int) ->
                     val offset = ((segment + spacing).toPx() * position.value.coerceIn(0f, labels.lastIndex.toFloat())).roundToInt()
                     if (vertical) IntOffset(0, offset) else IntOffset(offset, 0)
                 }.background(colors.secondaryContainer.copy(
-                    alpha = if (vectorIcons == null && painterIcons.isEmpty() && symbolIcons.isEmpty()) 1f else 0.86f), CircleShape))
+                    alpha = if (icons.isEmpty()) 1f else 0.86f), CircleShape))
             }
         }
         if (vertical) {
@@ -263,13 +264,12 @@ private fun PillTabStrip(labels: List<String>, selected: Int, onSelect: (Int) ->
 }
 
 @Composable
-private fun PillOption(label: String, icon: ImageVector?, painter: androidx.compose.ui.graphics.painter.Painter?,
-    symbol: VariableSymbol?, selected: Boolean,
+private fun PillOption(label: String, icon: NavigationIcon?, selected: Boolean,
     select: () -> Unit, modifier: Modifier,
     enabled: Boolean, compact: Boolean, vertical: Boolean, labelsVisible: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
-    val hasIcon = icon != null || painter != null || symbol != null
+    val hasIcon = icon != null
     val unselected = if (hasIcon && colors.surface.luminance() >= 0.5f) colors.onSurface else colors.onSurfaceVariant
     val tone by animateColorAsState(if (selected) colors.primary else unselected,
         CloudMotion.tween(if (hasIcon) CloudMotion.control else CloudMotion.navigation), label = "pill foreground")
@@ -283,19 +283,38 @@ private fun PillOption(label: String, icon: ImageVector?, painter: androidx.comp
         .selectable(selected, enabled = enabled, role = if (vertical) Role.RadioButton else Role.Tab, onClick = select)
         .padding(horizontal = if (vertical) 14.dp else 3.dp, vertical = if (!hasIcon) 6.dp else 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        if (symbol != null) CloudSymbolIcon(symbol, if (labelsVisible) null else label,
-            Modifier.size(if (labelsVisible) 21.dp else 24.dp), tone.copy(alpha = if (enabled) 1f else 0.55f))
-        else if (icon != null) Icon(icon, if (labelsVisible) null else label,
-            Modifier.size(if (labelsVisible) 21.dp else 24.dp), tint = tone.copy(alpha = if (enabled) 1f else 0.55f))
-        else if (painter != null) Icon(painter, if (labelsVisible) null else label,
-            Modifier.size(if (labelsVisible) 21.dp else 24.dp), tint = tone.copy(alpha = if (enabled) 1f else 0.55f))
-        if (labelsVisible) Text(label, color = tone.copy(alpha = if (enabled) 1f else 0.55f),
-            style = if (compact || hasIcon) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
-            fontWeight = if (hasIcon) {
-                if (selected) FontWeight.SemiBold else FontWeight.Medium
-            } else null,
+        val alpha = if (enabled) 1f else 0.55f
+        if (icon != null) {
+            val description = if (labelsVisible) null else label
+            val size = Modifier.size(if (labelsVisible) 23.dp else 26.dp)
+            if (selected) TwoToneIcon(painterResource(icon.filled), description, size, cloudLight.primary, Color.White, alpha)
+            else Icon(painterResource(icon.outline), description, size, tint = colors.neutralContentColor.copy(alpha = alpha))
+        }
+        if (labelsVisible) Text(label, color = tone.copy(alpha = alpha),
+            style = when {
+                hasIcon -> MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, lineHeight = 18.sp)
+                compact -> MaterialTheme.typography.labelMedium
+                else -> MaterialTheme.typography.labelLarge
+            },
+            fontWeight = if (hasIcon) FontWeight.Normal else null,
             textAlign = TextAlign.Center)
     }
+}
+
+@Composable
+internal fun TwoToneIcon(painter: Painter, description: String?, modifier: Modifier, body: Color, detail: Color,
+    alpha: Float = 1f,
+) {
+    val filter = remember(body, detail) {
+        // The resource draws an opaque black silhouette and white details. Keep its original alpha.
+        ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+            detail.red - body.red, 0f, 0f, 0f, body.red * 255f,
+            0f, detail.green - body.green, 0f, 0f, body.green * 255f,
+            0f, 0f, detail.blue - body.blue, 0f, body.blue * 255f,
+            0f, 0f, 0f, 1f, 0f,
+        )))
+    }
+    Image(painter, description, modifier, alpha = alpha, colorFilter = filter)
 }
 
 @Composable
@@ -381,7 +400,7 @@ internal fun CloudCard(modifier: Modifier = Modifier, color: Color = MaterialThe
 
 @Composable
 internal fun CompactRecordCard(title: String, detail: String, selected: Boolean, modifier: Modifier = Modifier,
-    detailColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    detailColor: Color = MaterialTheme.colorScheme.onSurfaceVariant, actionSpacing: Dp = 7.dp, actionGap: Dp = 7.dp,
     leading: @Composable () -> Unit, actions: @Composable RowScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -390,13 +409,29 @@ internal fun CompactRecordCard(title: String, detail: String, selected: Boolean,
             .heightIn(min = CloudSpacing.touch), horizontalArrangement = Arrangement.spacedBy(7.dp),
             verticalAlignment = Alignment.CenterVertically) {
             leading()
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = detailColor,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Text can use the blank inset before the action icon while the action keeps its full touch target.
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(actionSpacing),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(detail, style = MaterialTheme.typography.bodySmall, color = detailColor,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(actionGap), verticalAlignment = Alignment.CenterVertically,
+                    content = actions)
             }
-            actions()
         }
+    }
+}
+
+@Composable
+internal fun ListEmptyState(title: String, icon: Painter, modifier: Modifier = Modifier) {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.52f)
+    Column(modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Icon(icon, null, Modifier.size(64.dp), tint = color)
+        Spacer(Modifier.height(10.dp))
+        Text(title, style = MaterialTheme.typography.bodyMedium, color = color, textAlign = TextAlign.Center)
     }
 }
 
@@ -417,7 +452,9 @@ internal fun IconTile(
 }
 
 @Composable
-internal fun FileArtwork(name: String, kind: FileKind, modifier: Modifier = Modifier, preview: @Composable () -> Unit = {}) {
+internal fun FileArtwork(name: String, kind: FileKind, modifier: Modifier = Modifier, showIcon: Boolean = true,
+    preview: @Composable () -> Unit = {},
+) {
     if (kind == FileKind.Folder) {
         Box(modifier, contentAlignment = Alignment.Center) {
             Icon(painterResource(R.drawable.ic_cloud_folder), null, Modifier.size(width = 30.dp, height = 26.dp),
@@ -430,7 +467,7 @@ internal fun FileArtwork(name: String, kind: FileKind, modifier: Modifier = Modi
     val tint = if (dark) style.dark else style.light
     Box(modifier.clip(MaterialTheme.shapes.small)
         .background(tint.copy(alpha = if (dark) 0.17f else 0.12f)), contentAlignment = Alignment.Center) {
-        Icon(style.icon, null, Modifier.size(23.dp), tint = tint)
+        if (showIcon) Icon(style.icon, null, Modifier.size(23.dp), tint = tint)
         preview()
     }
 }

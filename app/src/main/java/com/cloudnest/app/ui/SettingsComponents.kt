@@ -126,9 +126,14 @@ private fun SettingsValue(value: String?, dropdown: Boolean) {
         horizontalArrangement = Arrangement.spacedBy(if (dropdown) 0.dp else 3.dp)) {
         if (value != null) Text(value, Modifier.widthIn(max = 112.dp), color = tint,
             maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-        if (dropdown) CloudSymbolIcon(MiuixIcons.Symbol.CallOutMenu, null, Modifier.size(16.dp),
-            tint.copy(alpha = 0.68f), weight = 250f, iconSize = 24.dp)
+        if (dropdown) ChoiceMenuIndicator(tint)
         else CloudSymbolIcon(MiuixIcons.Symbol.ChevronForward, null, Modifier.size(16.dp),
             tint.copy(alpha = 0.68f), weight = 330f, iconSize = 16.dp)
     }
+}
+
+@Composable
+internal fun ChoiceMenuIndicator(tint: Color) {
+    CloudSymbolIcon(MiuixIcons.Symbol.CallOutMenu, null, Modifier.size(16.dp),
+        tint.copy(alpha = tint.alpha * 0.68f), weight = 250f, iconSize = 24.dp)
 }

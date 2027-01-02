@@ -13,6 +13,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
@@ -46,8 +47,7 @@ internal fun RecycleScreen(model: CloudModel, account: DriveSession, selection: 
     suspend fun load(reset: Boolean = false) {
         pages.load(reset) { page -> model.api.recycleList(model.api.active(account.id), page) }
         if (selection.active && !pages.loading && pages.error == null) {
-            val retained = selection.ids.intersect(pages.files.mapTo(hashSetOf(), DriveFile::id))
-            if (retained.isEmpty()) selection.clear() else selection.ids = retained
+            selection.retain(pages.files.mapTo(hashSetOf(), DriveFile::id))
         }
     }
 
@@ -98,13 +98,14 @@ internal fun RecycleScreen(model: CloudModel, account: DriveSession, selection: 
                     enabled = !loading && !busy && !selecting)
             }, backSymbol = MiuixIcons.Symbol.ChevronBackward)
             SelectionTitle(selecting, selection.ids.size, allSelected, !loading && !busy, selection::clear) {
-                if (allSelected) selection.clear() else selection.ids = ids.toSet()
+                if (allSelected) selection.clear() else selection.select(ids.toSet())
             }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (files.isEmpty() && !more && error == null) EmptyState(stringResource(R.string.recycle_empty), null, Icons.Outlined.DeleteOutline)
+        if (files.isEmpty() && !more && error == null) ListEmptyState(stringResource(R.string.recycle_empty),
+            rememberVectorPainter(Icons.Outlined.DeleteOutline), Modifier.padding(top = 2.dp, bottom = 8.dp + LocalBottomClearance.current))
         else LazyColumn(Modifier.fillMaxSize().selectionDrag(listState, ids, active && !selecting && !busy) {
-            selection.ids = it
+            selection.select(it)
         }, state = listState, contentPadding = PaddingValues(start = CloudSpacing.gutter, end = CloudSpacing.gutter,
             top = 2.dp, bottom = 8.dp + LocalBottomClearance.current), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(files, key = DriveFile::id) { file ->
@@ -116,6 +117,7 @@ internal fun RecycleScreen(model: CloudModel, account: DriveSession, selection: 
                     "$size · ${file.path}"
                 }
                 CompactRecordCard(file.name, details, selected, selectRow,
+                    actionSpacing = (-1).dp,
                     leading = { FileArtwork(file.name, file.kind, Modifier.size(32.dp)) }) {
                     ListSelectionControl(selected, selecting, stringResource(R.string.select_item, file.name),
                         enabled = !busy) { selection.toggle(file.id) }
@@ -125,17 +127,16 @@ internal fun RecycleScreen(model: CloudModel, account: DriveSession, selection: 
         }
     }
     if (!active) return
-    pending?.let { action ->
-        val title = when (action) {
-            RecycleAction.Restore -> pluralStringResource(R.plurals.recycle_restore_title, selection.ids.size, selection.ids.size)
-            RecycleAction.Delete -> pluralStringResource(R.plurals.recycle_delete_title, selection.ids.size, selection.ids.size)
-        }
-        CloudDialog(onDismissRequest = ::dismiss, title = { Text(title) },
-            text = { Text(if (action == RecycleAction.Restore) stringResource(R.string.recycle_restore_message) else stringResource(R.string.recycle_delete_message)) },
+    when (pending) {
+        RecycleAction.Delete -> ConfirmationDialog(title = stringResource(R.string.delete_permanently),
+            message = stringResource(R.string.recycle_delete_message), emphasis = false,
+            close = ::dismiss, confirm = { perform(RecycleAction.Delete) }, enabled = !loading && !busy)
+        RecycleAction.Restore -> CloudDialog(onDismissRequest = ::dismiss,
+            title = { Text(pluralStringResource(R.plurals.recycle_restore_title, selection.ids.size, selection.ids.size)) },
+            text = { Text(stringResource(R.string.recycle_restore_message)) },
             confirmButton = {
-                val restoring = action == RecycleAction.Restore
-                CloudButton(if (restoring) stringResource(R.string.restore) else stringResource(R.string.confirm_delete), { perform(action) },
-                    enabled = !loading && !busy, danger = !restoring)
+                CloudButton(stringResource(R.string.restore), { perform(RecycleAction.Restore) }, enabled = !loading && !busy)
             }, dismissButton = { TextButton(onClick = ::dismiss) { Text(stringResource(R.string.cancel)) } })
+        null -> Unit
     }
 }

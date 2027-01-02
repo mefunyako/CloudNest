@@ -13,10 +13,22 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.cloudnest.app.data.AccountLoginMethod
 import com.cloudnest.app.data.CreatedShare
+import com.cloudnest.app.data.DriveError
 import com.cloudnest.app.data.DriveFile
 import com.cloudnest.app.data.DriveProfile
 import com.cloudnest.app.data.DriveQuota
 import com.cloudnest.app.data.DriveSession
+import com.cloudnest.app.data.IncomingShareHistory
+import com.cloudnest.app.data.OpenedShare
+import com.cloudnest.app.data.OpenedShareStatus
+import com.cloudnest.app.data.ShareConflict
+import com.cloudnest.app.data.ShareExpiry
+import com.cloudnest.app.data.ShareTransferRecord
+import com.cloudnest.app.data.ShareTransferRequest
+import com.cloudnest.app.data.TransferHistoryItem
+import com.cloudnest.app.data.historyDeadline
+import com.cloudnest.app.data.isExpiredShare
+import com.cloudnest.app.data.saveIncomingShare
 import com.cloudnest.app.data.OfflineSubmissionResult
 import com.cloudnest.app.data.SavedAccount
 import com.cloudnest.app.data.ShareLink
@@ -231,7 +243,10 @@ internal class CloudModel(private val app: Application) : AndroidViewModel(app) 
                 if (accounts.any { it.session.id == id }) withContext(NonCancellable) {
                     transfers.cancelAccount(id)
                     val remaining = api.signOut(id)
-                    preferences.edit { remove(offlineSaveFolderKey(id)) }
+                    preferences.edit {
+                        remove(offlineSaveFolderKey(id))
+                        remove(shareSaveFolderKey(id))
+                    }
                     activate(remaining)
                     if (session == null) tab = 0
                 }
@@ -242,29 +257,117 @@ internal class CloudModel(private val app: Application) : AndroidViewModel(app) 
     suspend fun current() = api.active(session?.id ?: throw IOException("请先登录百度网盘"))
 
     fun openShare(link: ShareLink) {
-        lastClipboardLink = link.outputUrl()
+        lastClipboardLink = link.outputUrl
         clipboardLink = null
         incoming = link
     }
 
+    internal fun rememberCopiedShare(link: ShareLink) {
+        lastClipboardLink = link.outputUrl
+    }
+
     fun offerClipboardShare(link: ShareLink) {
-        val key = link.outputUrl()
-        if (key == lastClipboardLink || incoming?.outputUrl() == key) return
+        val key = link.outputUrl
+        if (key == lastClipboardLink || incoming?.outputUrl == key) return
         lastClipboardLink = key
         clipboardLink = link
+    }
+
+    var incomingShareRevision by mutableIntStateOf(0)
+        private set
+    var savingIncomingShares by mutableStateOf(false)
+        private set
+
+    suspend fun incomingShareHistory(id: String): IncomingShareHistory =
+        withContext(Dispatchers.IO) { services.store.incomingShareHistory(id) }
+
+    fun rememberOpenedShare(id: String, link: ShareLink, name: String, status: OpenedShareStatus, expiry: ShareExpiry? = null): Job {
+        val share = OpenedShare(link, name, System.currentTimeMillis(), status, expiry.historyDeadline())
+        return launchAction {
+            withContext(Dispatchers.IO) { services.store.addOpenedShare(id, share) }
+            incomingShareRevision++
+        }
+    }
+
+    fun clearOpenedShares(id: String) = action {
+        withContext(Dispatchers.IO) { services.store.clearOpenedShares(id) }
+        incomingShareRevision++
+    }
+
+    fun rememberShareExpiry(id: String, link: ShareLink, expiry: ShareExpiry) = action {
+        val changed = withContext(Dispatchers.IO) { services.store.updateOpenedShareExpiry(id, link, expiry.historyDeadline()) }
+        if (changed) incomingShareRevision++
+    }
+
+    suspend fun deleteTransferHistory(id: String, items: List<TransferHistoryItem>) {
+        withContext(Dispatchers.IO) { services.store.deleteTransferHistory(id, items) }
+        incomingShareRevision++
+    }
+
+    fun saveIncomingShares(id: String, requests: List<ShareTransferRequest>, target: String,
+        conflict: ShareConflict, complete: (List<ShareTransferRecord>) -> Unit,
+    ) {
+        if (savingIncomingShares || requests.isEmpty()) return
+        savingIncomingShares = true
+        action {
+            try {
+                val account = api.active(id)
+                val records = requests.map { request ->
+                    val record = transferShare(account, request, target, conflict)
+                    try {
+                        withContext(Dispatchers.IO) { services.store.addShareTransfer(id, record) }
+                        incomingShareRevision++
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        showError("无法写入转存记录")
+                    }
+                    record
+                }
+                if (session?.id == id) {
+                    refresh()
+                    loadAccount()
+                }
+                complete(records)
+            } finally {
+                savingIncomingShares = false
+            }
+        }
+    }
+
+    private suspend fun transferShare(account: DriveSession, request: ShareTransferRequest, target: String,
+        conflict: ShareConflict,
+    ): ShareTransferRecord {
+        var saved = 0
+        var skipped = 0
+        val failure = try {
+            api.saveIncomingShare(account, request, target, conflict) { savedCount, skippedCount ->
+                saved = savedCount
+                skipped = skippedCount
+            }
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            e
+        }
+        return ShareTransferRecord(request.link, request.name, target, System.currentTimeMillis(), saved, skipped,
+            error = failure?.let(::errorMessage), expired = failure is DriveError && failure.isExpiredShare())
     }
 
     fun dismissClipboardShare() { clipboardLink = null }
 
     fun action(block: suspend () -> Unit) {
-        viewModelScope.launch {
-            try {
-                block()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                showError(errorMessage(e))
-            }
+        launchAction(block)
+    }
+
+    private fun launchAction(block: suspend () -> Unit): Job = viewModelScope.launch {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            showError(errorMessage(e))
         }
     }
 
@@ -280,6 +383,14 @@ internal class CloudModel(private val app: Application) : AndroidViewModel(app) 
         preferences.edit { putString(offlineSaveFolderKey(accountId), folder) }
     }
 
+    private fun shareSaveFolderKey(accountId: String) = "share_save_folder:$accountId"
+
+    fun shareSaveFolder(accountId: String): String = preferences.getString(shareSaveFolderKey(accountId), null) ?: "/"
+
+    fun setShareSaveFolder(accountId: String, folder: String) {
+        preferences.edit { putString(shareSaveFolderKey(accountId), folder) }
+    }
+
     fun submitOffline(accountId: String, sources: List<String>, folder: String) {
         if (sources.isEmpty() || accountId in offlineSubmissions) return
         offlineSubmissions[accountId] = null
@@ -291,7 +402,7 @@ internal class CloudModel(private val app: Application) : AndroidViewModel(app) 
                 offlineSubmissions.remove(accountId)
                 throw e
             } catch (e: Exception) {
-                OfflineSubmissionResult(0, sources, e)
+                OfflineSubmissionResult(emptyList(), sources, e)
             }
         }
     }

@@ -8,7 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.core.content.edit
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -61,10 +60,7 @@ class MainActivity : ComponentActivity() {
             }, share = { text ->
                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
                     .putExtra(Intent.EXTRA_TEXT, text), "分享百度网盘链接"))
-            }, requestNotifications = { requestAppNotifications(notifications) }, protectLogin = { enabled ->
-                if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            })
+            }, requestNotifications = { requestAppNotifications(notifications) })
         }
         if (BuildConfig.DEBUG) showPlaybackDiagnostics()
     }

@@ -1,6 +1,5 @@
 package com.cloudnest.app.ui
 
-import android.content.ClipboardManager
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -17,9 +16,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -42,18 +38,14 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.TextObfuscationMode
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -64,8 +56,6 @@ import com.cloudnest.app.AppLanguage
 import com.cloudnest.app.Appearance
 import com.cloudnest.app.CloudModel
 import com.cloudnest.app.R
-import com.cloudnest.app.data.ShareLink
-import kotlinx.coroutines.flow.drop
 import kotlin.math.roundToInt
 
 private enum class BottomBar { Navigation, Files, Transfers, Shares, Recycle }
@@ -80,7 +70,6 @@ internal fun CloudNest(
     launchPasswordLogin: () -> Unit,
     share: (String) -> Unit,
     requestNotifications: () -> Unit,
-    protectLogin: (Boolean) -> Unit,
 ) {
     CloudTheme(darkAppearance) {
         val snack = remember { SnackbarHostState() }
@@ -92,7 +81,7 @@ internal fun CloudNest(
         var offlineAccount by rememberSaveable { mutableStateOf<String?>(null) }
         val offline = account != null && offlineAccount == account.id && model.tab == 0
         val browser = remember(account?.id) { FileBrowserState() }
-        val transferSelection = remember(account?.id) { TransferSelection() }
+        val transferSelection = remember(account?.id) { ListSelection<String>() }
         val shareSelection = remember(account?.id) { ListSelection<String>() }
         val recycleSelection = remember(account?.id) { ListSelection<Long>() }
         val stateHolder = rememberSaveableStateHolder()
@@ -130,13 +119,20 @@ internal fun CloudNest(
         var bottomHeight by remember { mutableIntStateOf(0) }
         val clearance = if (keyboardVisible) 0.dp else with(density) { bottomHeight.toDp() }
         val colors = MaterialTheme.colorScheme
+        val activeShare = model.incoming?.takeUnless { offline || login || !model.ready }
+        val sharing = !offline && (inputLink || activeShare != null && account != null)
         Scaffold(
-            containerColor = if (model.tab == 2 && !darkAppearance) colors.surfaceVariant else colors.background,
+            containerColor = when {
+                sharing -> colors.shareBackground
+                model.tab == 2 && !darkAppearance -> colors.surfaceVariant
+                else -> colors.background
+            },
             contentColor = colors.onBackground,
             contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
             snackbarHost = { SnackbarHost(snack, Modifier.padding(bottom = clearance)) },
         ) { insets ->
-            Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding()) {
+            Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)
+                .then(if (sharing) Modifier else Modifier.imePadding())) {
                 if (account != null && offline) {
                     OfflineLayout(model.showNavigationLabels) {
                         key(account.id) {
@@ -146,6 +142,28 @@ internal fun CloudNest(
                                 offlineAccount = null
                             })
                         }
+                    }
+                    return@Box
+                }
+                if (activeShare != null && account != null) {
+                    key(account.id, activeShare) {
+                        ShareFilesScreen(model, activeShare) { if (model.incoming == activeShare) model.incoming = null }
+                    }
+                    return@Box
+                }
+                if (inputLink) {
+                    val closeShareInput = {
+                        stateHolder.removeState("open-share")
+                        inputLink = false
+                    }
+                    stateHolder.SaveableStateProvider("open-share") {
+                        OpenShareScreen(model, back = closeShareInput, open = model::openShare, signIn = { login = true },
+                            openLocation = { path ->
+                                focus.clearFocus()
+                                browser.requestedPath = path
+                                model.tab = 0
+                                closeShareInput()
+                            })
                     }
                     return@Box
                 }
@@ -184,7 +202,7 @@ internal fun CloudNest(
                                 }
                                 2 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                                     SettingsScreen(model, shareSelection, recycleSelection, onLogin = { login = true },
-                                        onShare = share, protectLogin = protectLogin,
+                                        onShare = share,
                                         language = language, changeLanguage = changeLanguage)
                                 }
                             } }
@@ -207,9 +225,8 @@ internal fun CloudNest(
                             if (files.isNotEmpty() && browser.action == null) browser.action = FileAction(command, files)
                         }
                         BottomBar.Transfers -> SelectionActions(listOf(FileCommand.Delete),
-                            bottomBar == bar && transferSelection.ids.isNotEmpty() && !transferSelection.deleting &&
-                                !transferSelection.confirmDelete) {
-                            transferSelection.confirmDelete = true
+                            bottomBar == bar && transferSelection.active && !transferSelection.busy && transferSelection.action == null) {
+                            transferSelection.action = it
                         }
                         BottomBar.Shares -> SelectionActions(listOf(FileCommand.CancelShare),
                             bottomBar == bar && !shareSelection.busy && shareSelection.action == null) {
@@ -231,19 +248,12 @@ internal fun CloudNest(
             }
         }
         if (login) {
-            DisposableEffect(Unit) {
-                protectLogin(true)
-                onDispose { protectLogin(false) }
-            }
-            LoginDialog(model, launchPasswordLogin) {
+            AccountLoginDialog(stringResource(if (account == null) R.string.sign_in_baidu else R.string.add_account),
+                ready = model.ready, authenticating = model.authenticating, error = model.authError,
+                clearError = model::cancelAuth,
+                passwordLogin = { model.cancelAuth(); launchPasswordLogin() }, cookieLogin = model::signInCookie) {
                 model.cancelAuth()
                 login = false
-            }
-        }
-        if (inputLink) {
-            OpenShareLinkDialog({ inputLink = false }) { link ->
-                inputLink = false
-                model.openShare(link)
             }
         }
         model.clipboardLink?.takeIf { !offline && !login && !inputLink && model.ready && model.incoming == null }?.let { link ->
@@ -253,13 +263,12 @@ internal fun CloudNest(
                 confirmButton = { TextButton(onClick = { model.openShare(link) }) { Text(stringResource(R.string.view)) } },
                 dismissButton = { TextButton(onClick = model::dismissClipboardShare) { Text(stringResource(R.string.cancel)) } })
         }
-        model.incoming?.takeUnless { offline || login || !model.ready }?.let { link ->
-            if (account == null) CloudDialog(onDismissRequest = { model.incoming = null },
-                title = { Text("打开网盘分享") },
+        if (activeShare != null && account == null) {
+            CloudDialog(onDismissRequest = { model.incoming = null },
+                title = { Text(stringResource(R.string.open_share_link)) },
                 text = { Text(stringResource(R.string.sign_in_to_save_share)) },
                 confirmButton = { TextButton(onClick = { login = true }) { Text(stringResource(R.string.sign_in_baidu)) } },
                 dismissButton = { TextButton(onClick = { model.incoming = null }) { Text(stringResource(R.string.cancel)) } })
-            else key(account.id, link) { ShareDialog(model, link) { model.incoming = null } }
         }
     }
 }
@@ -285,6 +294,8 @@ private fun OfflineLayout(labelsVisible: Boolean, content: @Composable () -> Uni
 @Composable
 internal fun Header(title: String, back: (() -> Unit)? = null, subtitle: String? = null,
     actions: @Composable RowScope.() -> Unit = {}, backSymbol: VariableSymbol? = null,
+    titleStyle: TextStyle = MaterialTheme.typography.headlineSmall, subtitleMaxLines: Int = 1,
+    leading: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 62.dp)
@@ -296,11 +307,12 @@ internal fun Header(title: String, back: (() -> Unit)? = null, subtitle: String?
             if (backSymbol == null) HeaderActionIcon(Icons.AutoMirrored.Filled.ArrowBack, label, it)
             else HeaderSymbolActionIcon(backSymbol, label, it)
         }
+        leading()
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Text(title, Modifier.semantics { heading() }, color = MaterialTheme.colorScheme.neutralContentColor,
-                style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                style = titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = subtitleMaxLines, overflow = TextOverflow.Ellipsis)
         }
         actions()
     }
@@ -345,50 +357,9 @@ internal fun TextDialog(
     )
 }
 
-private enum class LoginMode(val label: Int) { Password(R.string.login_password), Cookie(R.string.cookie) }
-
-@Composable
-private fun LoginDialog(model: CloudModel, launchPasswordLogin: () -> Unit, close: () -> Unit) {
-    var mode by rememberSaveable { mutableStateOf(LoginMode.Password) }
-    val cookie = remember { TextFieldState() }
-    val canSubmit = mode == LoginMode.Password || cookie.text.isNotBlank()
-    CloudDialog(
-        onDismissRequest = close, icon = { Icon(Icons.Outlined.CloudQueue, null) },
-        title = { Text(stringResource(R.string.sign_in_baidu)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                PillTabs(LoginMode.entries.map { stringResource(it.label) }, mode.ordinal, onSelect = { index ->
-                    val option = LoginMode.entries[index]
-                    if (mode != option) { model.cancelAuth(); mode = option }
-                }, enabled = !model.authenticating)
-                when (mode) {
-                    LoginMode.Password -> Text(stringResource(R.string.login_password_help))
-                    LoginMode.Cookie -> {
-                        Text(stringResource(R.string.login_cookie_help))
-                        OutlinedSecureTextField(cookie, Modifier.fillMaxWidth(), label = { Text("Cookie") },
-                            shape = MaterialTheme.shapes.small, textObfuscationMode = TextObfuscationMode.Hidden, enabled = !model.authenticating)
-                    }
-                }
-                if (model.authenticating) LinearProgressIndicator(Modifier.fillMaxWidth())
-                model.authError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        confirmButton = {
-            Button(shape = CircleShape, enabled = model.ready && !model.authenticating && canSubmit,
-                onClick = {
-                    when (mode) {
-                        LoginMode.Password -> { model.cancelAuth(); launchPasswordLogin() }
-                        LoginMode.Cookie -> model.signInCookie(cookie.text.toString())
-                    }
-                }) { Text(stringResource(R.string.login)) }
-        },
-        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.cancel)) } },
-    )
-}
-
 @Composable
 private fun SettingsScreen(model: CloudModel, shareSelection: ListSelection<String>, recycleSelection: ListSelection<Long>,
-    onLogin: () -> Unit, onShare: (String) -> Unit, protectLogin: (Boolean) -> Unit,
+    onLogin: () -> Unit, onShare: (String) -> Unit,
     language: AppLanguage, changeLanguage: (AppLanguage) -> Unit,
 ) {
     var confirmLogout by rememberSaveable { mutableStateOf(false) }
@@ -579,15 +550,13 @@ private fun SettingsScreen(model: CloudModel, shareSelection: ListSelection<Stri
         }
     }
     val removing = model.accounts.firstOrNull { it.session.id == removeAccountId }
-    if (removing != null) CloudDialog(onDismissRequest = { removeAccountId = null },
-        title = { Text(stringResource(R.string.remove_account_title)) },
-        text = { Text(stringResource(R.string.remove_account_message, removing.profile?.name ?: stringResource(R.string.baidu_account))) },
-        confirmButton = {
-            CloudButton(stringResource(R.string.remove), {
-                removeAccountId = null
-                model.removeAccount(removing.session.id)
-            }, danger = true)
-        }, dismissButton = { TextButton(onClick = { removeAccountId = null }) { Text(stringResource(R.string.cancel)) } })
+    if (removing != null) ConfirmationDialog(title = stringResource(R.string.remove_account_title),
+        message = stringResource(R.string.remove_account_message, removing.profile?.name ?: stringResource(R.string.baidu_account)),
+        confirmLabel = stringResource(R.string.remove), icon = Icons.Outlined.PersonRemove, emphasis = false,
+        close = { removeAccountId = null }, confirm = {
+            removeAccountId = null
+            model.removeAccount(removing.session.id)
+        })
     if (confirmLogout) CloudDialog(onDismissRequest = { confirmLogout = false }, title = { Text(stringResource(R.string.sign_out_title)) },
         text = { Text(stringResource(R.string.sign_out_message)) },
         confirmButton = { CloudButton(stringResource(R.string.sign_out), { confirmLogout = false; model.signOut() }, danger = true) },
@@ -623,53 +592,6 @@ internal fun ChoiceDialog(title: String, choices: List<String>, selected: Int, c
             }, vertical = vertical)
         }
     }, confirmButton = { TextButton(onClick = close) { Text(stringResource(R.string.close)) } })
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun OpenShareLinkDialog(close: () -> Unit, open: (ShareLink) -> Unit) {
-    val context = LocalContext.current
-    val resources = LocalResources.current
-    val input = rememberTextFieldState()
-    var error by rememberSaveable { mutableStateOf<String?>(null) }
-    val colors = MaterialTheme.colorScheme
-    val hint = stringResource(R.string.share_input)
-    LaunchedEffect(input) {
-        snapshotFlow { input.text.toString() }.drop(1).collect { error = null }
-    }
-    CompactDialog(stringResource(R.string.open_share_link), close, actions = {
-        TextButton(onClick = close) { Text(stringResource(R.string.cancel)) }
-        Button(onClick = {
-            val link = ShareLink.parse(input.text.toString())
-            if (link != null) open(link) else error = resources.getString(R.string.share_link_invalid)
-        }, enabled = input.text.isNotBlank(), shape = MaterialTheme.shapes.small,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
-            Text(stringResource(R.string.open_link))
-        }
-    }) {
-        OutlinedTextField(input, Modifier.fillMaxWidth().heightIn(min = CloudSpacing.touch)
-            .semantics { contentDescription = hint },
-            placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 3),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp),
-            shape = MaterialTheme.shapes.small, isError = error != null,
-            supportingText = error?.let { { Text(it) } },
-            trailingIcon = {
-                IconButton(onClick = {
-                    val clipboard = context.getSystemService(ClipboardManager::class.java)
-                    val clip = clipboard?.primaryClip
-                    val item = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
-                    val pasted = item?.text?.toString() ?: item?.uri?.toString()
-                    if (pasted.isNullOrBlank()) error = resources.getString(R.string.clipboard_no_link)
-                    else {
-                        input.setTextAndPlaceCursorAtEnd(pasted)
-                        error = null
-                    }
-                }) {
-                    Icon(Icons.Outlined.ContentPaste, stringResource(R.string.paste_link), tint = colors.primary)
-                }
-            })
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

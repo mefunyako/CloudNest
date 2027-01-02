@@ -9,7 +9,7 @@ val releaseProperties = rootProject.file("cloudnest.release.properties").takeIf 
     Properties().apply { file.inputStream().use { load(it) } }
 }
 
-val cloudNestVersion = "0.1.40"
+val cloudNestVersion = "0.1.41"
 
 base {
     archivesName.set("CloudNest-$cloudNestVersion")
@@ -29,7 +29,7 @@ android {
         minSdk = 29
         // API 37 removes the large-screen orientation opt-out used by PlayerActivity.
         targetSdk = 36
-        versionCode = 42
+        versionCode = 43
         versionName = cloudNestVersion
         ndk {
             abiFilters += "arm64-v8a"
@@ -93,6 +93,7 @@ dependencies {
     implementation("androidx.media3:media3-datasource-okhttp:1.11.2")
     // Jellyfin's FFmpeg extension is still published against Media3 1.9.0.
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("io.coil-kt.coil3:coil-compose:3.7.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")

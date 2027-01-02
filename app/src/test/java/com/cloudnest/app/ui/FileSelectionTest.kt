@@ -60,11 +60,24 @@ class FileSelectionTest {
 
     @Test
     fun deselectingTheLastTaskAlsoClosesDeleteConfirmation() {
-        val selection = TransferSelection()
+        val selection = ListSelection<String>()
         selection.toggle("task")
-        selection.confirmDelete = true
+        selection.action = FileCommand.Delete
         selection.toggle("task")
         assertFalse(selection.active)
-        assertFalse(selection.confirmDelete)
+        assertEquals(null, selection.action)
+    }
+
+    @Test
+    fun refreshDropsInvisibleRowsAndClosesAnEmptyAction() {
+        val selection = ListSelection<Long>()
+        selection.select(setOf(1L, 2L))
+        selection.action = FileCommand.Restore
+        selection.retain(setOf(2L, 3L))
+        assertEquals(setOf(2L), selection.ids)
+        assertEquals(FileCommand.Restore, selection.action)
+        selection.retain(emptySet())
+        assertFalse(selection.active)
+        assertEquals(null, selection.action)
     }
 }

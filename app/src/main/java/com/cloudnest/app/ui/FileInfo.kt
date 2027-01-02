@@ -18,7 +18,6 @@ import androidx.compose.ui.unit.dp
 import com.cloudnest.app.CloudModel
 import com.cloudnest.app.data.DriveFile
 import com.cloudnest.app.data.DrivePage
-import com.cloudnest.app.data.DriveSession
 import com.cloudnest.app.data.DriveTotals
 import com.cloudnest.app.data.FileKind
 import com.cloudnest.app.data.driveSelectionRoots
@@ -26,8 +25,8 @@ import com.cloudnest.app.data.parentPath
 import com.cloudnest.app.data.summarizeDriveFiles
 import com.cloudnest.app.errorMessage
 import kotlinx.coroutines.CancellationException
-import java.text.DateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
 
 internal class FileInfoCache {
     private class Timed<T>(private val value: T) {
@@ -81,13 +80,12 @@ internal fun FileInfoSheet(model: CloudModel, accountId: String, files: List<Dri
     }
     LaunchedEffect(accountId, roots, cache, retry) {
         if (!counting) return@LaunchedEffect
-        var session: DriveSession? = null
         try {
-            val result = summarizeDriveFiles(roots, parallelism = 3, onProgress = { totals = it }) { path, page ->
+            val session = model.api.active(accountId)
+            val result = summarizeDriveFiles(roots, parallelism = 6, onProgress = { totals = it }) { path, page ->
                 val listing = if (page == 1) cache.listing(path) else null
                 if (listing != null) listing else {
-                    val current = session ?: model.api.active(accountId).also { session = it }
-                    model.api.list(current, path, page, "name", false).also {
+                    model.api.listForStatistics(session, path, page).also {
                         if (page == 1 && !it.more) cache.saveListing(path, it.files)
                     }
                 }
@@ -176,7 +174,7 @@ private fun FileInfoCell(label: String, value: String, modifier: Modifier) {
 }
 
 private fun infoDate(seconds: Long?): String = seconds?.takeIf { it > 0 }?.let {
-    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it * 1_000))
+    fileDateTimeFormat.format(Instant.ofEpochSecond(it).atZone(ZoneId.systemDefault()))
 } ?: "—"
 
 private fun infoFileType(kind: FileKind) = when (kind) {

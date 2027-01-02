@@ -159,6 +159,66 @@ class SessionStore(context: Context) {
         return accounts.map { if (it.session.id == id) it.copy(profile = updated) else it }.also(::writeAccounts)
     }
 
+    @Synchronized
+    internal fun incomingShareHistory(account: String): IncomingShareHistory {
+        val data = get("incoming-shares:$account")
+        val hidden = data?.optJSONObject("hiddenOpened")
+        return IncomingShareHistory(
+            jsonObjects(data?.optJSONArray("opened")).mapNotNull(OpenedShare::read),
+            jsonObjects(data?.optJSONArray("transfers")).mapNotNull(ShareTransferRecord::read),
+            hidden?.keys()?.asSequence()?.associateWith { hidden.optLong(it) }.orEmpty(),
+        )
+    }
+
+    @Synchronized
+    internal fun addOpenedShare(account: String, share: OpenedShare) {
+        val history = incomingShareHistory(account)
+        val previous = history.opened.firstOrNull { it.link.shortCode == share.link.shortCode }
+        val entry = if (previous != null && share.status == OpenedShareStatus.Expired) share.copy(name = previous.name) else share
+        val remaining = history.opened.filterNot { it.link.shortCode == share.link.shortCode }
+        val opened = (listOf(entry) + remaining).take(50)
+        val hidden = opened.mapNotNull { current ->
+            val code = current.link.shortCode
+            history.hiddenOpened[code]?.takeIf { it >= current.time }?.let { code to it }
+        }.toMap()
+        writeIncomingShareHistory(account, history.copy(opened = opened, hiddenOpened = hidden))
+    }
+
+    @Synchronized
+    internal fun addShareTransfer(account: String, record: ShareTransferRecord) {
+        val history = incomingShareHistory(account)
+        writeIncomingShareHistory(account, history.copy(transfers = (listOf(record) + history.transfers).take(200)))
+    }
+
+    @Synchronized
+    internal fun updateOpenedShareExpiry(account: String, link: ShareLink, expiresAt: Long): Boolean {
+        val history = incomingShareHistory(account)
+        val previous = history.opened.find { it.link.shortCode == link.shortCode && it.link.code == link.code &&
+            it.status == OpenedShareStatus.Available } ?: return false
+        if (previous.expiresAt == expiresAt) return false
+        writeIncomingShareHistory(account, history.copy(opened = history.opened.map {
+            if (it == previous) previous.copy(expiresAt = expiresAt) else it
+        }))
+        return true
+    }
+
+    @Synchronized
+    internal fun clearOpenedShares(account: String) {
+        val history = incomingShareHistory(account)
+        writeIncomingShareHistory(account, history.copy(opened = history.opened.map { it.copy(recent = false) }))
+    }
+
+    @Synchronized
+    internal fun deleteTransferHistory(account: String, items: List<TransferHistoryItem>) {
+        writeIncomingShareHistory(account, incomingShareHistory(account).removing(items))
+    }
+
+    private fun writeIncomingShareHistory(account: String, history: IncomingShareHistory) {
+        put("incoming-shares:$account", JSONObject().put("opened", JSONArray(history.opened.map(OpenedShare::json)))
+            .put("transfers", JSONArray(history.transfers.map(ShareTransferRecord::json)))
+            .put("hiddenOpened", JSONObject(history.hiddenOpened)))
+    }
+
     private fun shareHistory(account: String): ShareHistory {
         val saved = get("shares:$account")
         val removed = saved?.optJSONArray("removed")?.let { values ->

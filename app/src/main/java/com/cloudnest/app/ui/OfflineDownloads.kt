@@ -1,6 +1,5 @@
 package com.cloudnest.app.ui
 
-import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
@@ -14,7 +13,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.*
@@ -22,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -46,6 +45,7 @@ import com.cloudnest.app.data.DrivePage
 import com.cloudnest.app.data.DriveSession
 import com.cloudnest.app.data.OFFLINE_PAGE_SIZE
 import com.cloudnest.app.data.OfflineFilesUnavailable
+import com.cloudnest.app.data.OfflineSubmissionUnconfirmed
 import com.cloudnest.app.data.OfflineTask
 import com.cloudnest.app.data.normalizeOfflineSource
 import com.cloudnest.app.data.offlineSourceLines
@@ -54,8 +54,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import java.io.IOException
 import java.text.NumberFormat
+import java.time.Instant
+import java.time.ZoneId
 
 private enum class OfflineFilter(@get:StringRes val label: Int, @get:StringRes val empty: Int) {
     Downloading(R.string.offline_filter_running, R.string.no_active_tasks),
@@ -76,6 +80,7 @@ internal fun OfflineDownloadScreen(model: CloudModel, account: DriveSession, clo
     val resources = LocalResources.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var tasks by remember { mutableStateOf<List<OfflineTask>>(emptyList()) }
+    var awaitingHistory by remember { mutableStateOf(emptySet<Long>()) }
     var next by remember { mutableStateOf<Int?>(0) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -95,16 +100,13 @@ internal fun OfflineDownloadScreen(model: CloudModel, account: DriveSession, clo
     suspend fun current() = model.api.active(account.id)
 
     suspend fun refreshTaskDetails(session: DriveSession, ids: List<Long>) {
-        if (ids.isEmpty()) return
-        val updates = mutableMapOf<Long, OfflineTask>()
         for (batch in ids.chunked(OFFLINE_PAGE_SIZE)) {
-            try {
-                updates.putAll(model.api.offlineTaskDetails(session, batch))
+            val updates = try {
+                model.api.offlineTaskDetails(session, batch)
             } catch (_: IOException) {
-                // Keep the list usable if a detail request fails.
+                continue
             }
-        }
-        if (updates.isNotEmpty()) {
+            if (updates.isEmpty()) continue
             if (tasks.any { it.running && updates[it.id]?.status == 0 }) model.refresh()
             tasks = tasks.map { task -> updates[task.id]?.let(task::withUpdate) ?: task }
         }
@@ -123,9 +125,10 @@ internal fun OfflineDownloadScreen(model: CloudModel, account: DriveSession, clo
                 throw IOException(resources.getString(R.string.load_failed))
             }
             val fetched = page.tasks.map { task -> previous[task.id]?.withUpdate(task) ?: task }
-            tasks = if (reset) fetched else (tasks + fetched).associateBy(OfflineTask::id).values.toList()
+            awaitingHistory = awaitingHistory - fetched.mapTo(hashSetOf(), OfflineTask::id)
+            tasks = if (reset) tasks.filter { it.id in awaitingHistory } + fetched
+                else (tasks + fetched).associateBy(OfflineTask::id).values.toList()
             next = page.next
-            refreshTaskDetails(session, fetched.filter { it.size <= 0 }.map(OfflineTask::id))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -136,25 +139,31 @@ internal fun OfflineDownloadScreen(model: CloudModel, account: DriveSession, clo
         }
     }
 
-    val shown = tasks.filter(filter::includes)
+    val shown = remember(tasks, filter) { tasks.filter(filter::includes) }
     LaunchedEffect(account.id) { load(true) }
     LaunchedEffect(submission) {
         val result = submission ?: return@LaunchedEffect
+        val knownIds = tasks.mapTo(hashSetOf(), OfflineTask::id)
+        val newTasks = result.created.filter { knownIds.add(it.id) }
+        awaitingHistory = awaitingHistory + newTasks.map(OfflineTask::id)
+        tasks = newTasks.asReversed() + tasks
+        val submitted = result.created.size
         source = result.unsubmitted.joinToString("\n")
         if (result.unsubmitted.isEmpty()) {
             adding = false
             submitError = null
             filter = OfflineFilter.Downloading
-            val message = if (result.submitted == 1) resources.getString(R.string.offline_submitted)
-                else resources.getString(R.string.offline_batch_submitted, result.submitted)
+            val message = if (submitted == 1) resources.getString(R.string.offline_submitted)
+                else resources.getString(R.string.offline_batch_submitted, submitted)
             model.showError(message)
         } else {
-            val detail = result.firstError?.let(::errorMessage).orEmpty()
-            submitError = if (result.submitted == 0 && result.unsubmitted.size == 1) detail
-                else resources.getString(R.string.offline_batch_partial, result.submitted, result.unsubmitted.size, detail)
+            val detail = if (result.firstError is OfflineSubmissionUnconfirmed) resources.getString(R.string.offline_submit_unconfirmed)
+                else result.firstError?.let(::errorMessage).orEmpty()
+            submitError = if (submitted == 0 && result.unsubmitted.size == 1) detail
+                else resources.getString(R.string.offline_batch_partial, submitted, result.unsubmitted.size, detail)
         }
         model.clearOfflineResult(account.id)
-        if (result.submitted > 0) scope.launch {
+        if (submitted > 0 || result.firstError is OfflineSubmissionUnconfirmed) scope.launch {
             snapshotFlow { loading }.first { !it }
             load(true)
         }
@@ -166,19 +175,22 @@ internal fun OfflineDownloadScreen(model: CloudModel, account: DriveSession, clo
         }
     }
 
-    val runningIds = tasks.filter(OfflineTask::running).map(OfflineTask::id)
-    LaunchedEffect(lifecycle, runningIds, busy, loading) {
-        if (runningIds.isEmpty() || busy || loading) return@LaunchedEffect
+    val runningIds = remember(tasks) { tasks.mapNotNull { if (it.running) it.id else null } }
+    val missingHistoryIds = remember(shown) { shown.mapNotNull { if (!it.running && it.size < 0) it.id else null } }
+    LaunchedEffect(lifecycle, runningIds, missingHistoryIds, busy, adding, loading) {
+        if ((runningIds.isEmpty() && (missingHistoryIds.isEmpty() || loading)) || busy || adding) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                delay(8_000)
+            var ids = runningIds + missingHistoryIds
+            while (ids.isNotEmpty()) {
                 try {
-                    refreshTaskDetails(current(), runningIds)
+                    refreshTaskDetails(current(), ids)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
                     // The next poll or manual refresh can recover the latest state.
                 }
+                ids = runningIds
+                if (ids.isNotEmpty()) delay(8_000)
             }
         }
     }
@@ -211,7 +223,7 @@ internal fun OfflineDownloadScreen(model: CloudModel, account: DriveSession, clo
             folder = it
             model.setOfflineSaveFolder(account.id, it)
         },
-            formError, busy, canSubmit = !loading && lines.isNotEmpty() && invalid == null, close = back,
+            formError, busy, canSubmit = lines.isNotEmpty() && invalid == null, close = back,
             listFolders = { path, page -> model.api.offlineFolders(current(), path, page) }) {
             submitError = null
             model.submitOffline(account.id, lines.map { it.value }, folder)
@@ -228,7 +240,7 @@ internal fun OfflineDownloadScreen(model: CloudModel, account: DriveSession, clo
             Header(stringResource(R.string.offline_download), back = back, actions = {
                 HeaderActionIcon(Icons.Outlined.Refresh, stringResource(R.string.offline_refresh),
                     { scope.launch { load(true) } }, enabled = !busy && !loading)
-            })
+            }, backSymbol = MiuixIcons.Symbol.ChevronBackward)
             val labels = OfflineFilter.entries.map { item ->
                     val label = stringResource(item.label)
                     if (next == null && error == null) "$label ${tasks.count(item::includes)}" else label
@@ -238,9 +250,8 @@ internal fun OfflineDownloadScreen(model: CloudModel, account: DriveSession, clo
                     shown.isEmpty() && error == null && (loading || next != null) ->
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingSpinner() }
                     shown.isEmpty() && error == null ->
-                        EmptyState(stringResource(filter.empty),
-                            if (tasks.isEmpty()) stringResource(R.string.offline_empty_help) else null,
-                            Icons.Outlined.CloudDownload, Modifier.padding(bottom = addClearance))
+                        ListEmptyState(stringResource(filter.empty), rememberVectorPainter(Icons.Outlined.CloudDownload),
+                            Modifier.padding(top = 2.dp, bottom = 8.dp + LocalBottomClearance.current))
                     else -> {
                         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                         key(filter) {
@@ -255,7 +266,7 @@ internal fun OfflineDownloadScreen(model: CloudModel, account: DriveSession, clo
                                         },
                                         copy = {
                                             useTaskField(task, OfflineTask::sourceUrl, R.string.offline_link_unavailable) {
-                                                copyDownloadLink(context, it)
+                                                copyLink(context, it)
                                             }
                                         },
                                         delete = { pending = task })
@@ -297,6 +308,7 @@ internal fun OfflineDownloadScreen(model: CloudModel, account: DriveSession, clo
                             val latest = tasks.firstOrNull { it.id == task.id } ?: task
                             model.api.deleteOfflineTask(current(), latest, deleteFiles)
                             tasks = tasks.filterNot { it.id == task.id }
+                            awaitingHistory = awaitingHistory - task.id
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: OfflineFilesUnavailable) {
@@ -324,7 +336,7 @@ private fun OfflineAddScreen(source: String, editSource: (String) -> Unit, folde
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-        Header(stringResource(R.string.offline_add), back = close)
+        Header(stringResource(R.string.offline_add), back = close, backSymbol = MiuixIcons.Symbol.ChevronBackward)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(CloudSpacing.gutter),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val linkLabel = stringResource(R.string.offline_source)
@@ -334,17 +346,19 @@ private fun OfflineAddScreen(source: String, editSource: (String) -> Unit, folde
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.None),
                 minLines = 6, maxLines = 9, isError = error != null,
                 supportingText = error?.let { message -> { Text(message) } })
-            CloudCard {
-                CloudRow(stringResource(R.string.save_to), folder, Icons.Outlined.Folder, onClick = {
-                    if (!busy) {
-                        focus.clearFocus()
-                        keyboard?.hide()
-                        pickingFolder = true
-                    }
-                })
-            }
+            SaveLocationField(folder, onClick = {
+                if (!busy) {
+                    focus.clearFocus()
+                    keyboard?.hide()
+                    pickingFolder = true
+                }
+            })
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            CloudButton(stringResource(R.string.offline_submit), submit, Modifier.align(Alignment.End),
+            CloudButton(stringResource(R.string.offline_submit), {
+                focus.clearFocus()
+                keyboard?.hide()
+                submit()
+            }, Modifier.align(Alignment.End),
                 enabled = !busy && canSubmit)
         }
     }
@@ -358,7 +372,6 @@ private fun OfflineAddScreen(source: String, editSource: (String) -> Unit, folde
 
 @Composable
 private fun OfflineTaskRow(task: OfflineTask, enabled: Boolean, open: () -> Unit, copy: () -> Unit, delete: () -> Unit) {
-    val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     val colors = MaterialTheme.colorScheme
     val status = stringResource(when (task.status) {
@@ -373,9 +386,10 @@ private fun OfflineTaskRow(task: OfflineTask, enabled: Boolean, open: () -> Unit
     })
     val progress = task.progress.takeIf { task.running }
     val size = if (task.size >= 0) formatByteSize(task.size, locale) else stringResource(R.string.size_unknown)
-    val date = if (task.createdAt > 0) DateUtils.formatDateTime(context, task.createdAt,
-        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_NUMERIC_DATE)
-        else stringResource(R.string.date_unknown)
+    val zone = ZoneId.systemDefault()
+    val date = remember(task.createdAt, zone) {
+        task.createdAt.takeIf { it > 0 }?.let { fileDateTimeFormat.format(Instant.ofEpochMilli(it).atZone(zone)) }
+    } ?: stringResource(R.string.date_unknown)
     CloudCard {
         Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -383,15 +397,23 @@ private fun OfflineTaskRow(task: OfflineTask, enabled: Boolean, open: () -> Unit
                 Text(task.name.ifBlank { stringResource(R.string.offline_task_number, task.id.toString()) },
                     Modifier.semantics { stateDescription = status }, style = MaterialTheme.typography.titleSmall,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("$size · $date", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                if (progress != null) Row(verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.weight(1f)) { CloudProgress(progress) }
-                    Text(NumberFormat.getPercentInstance().format(progress.toDouble()),
-                        style = MaterialTheme.typography.bodySmall, color = colors.primary)
+                if (task.running) {
+                    if (progress != null) CloudProgress(progress)
+                    else LinearProgressIndicator(Modifier.fillMaxWidth().height(5.dp),
+                        color = colors.primary, trackColor = colors.surfaceVariant, gapSize = 0.dp)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("$size · $date", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant)
+                    if (progress != null) {
+                        val formatter = remember(locale) { NumberFormat.getPercentInstance(locale) }
+                        Text(formatter.format(progress.toDouble()), style = MaterialTheme.typography.bodySmall,
+                            color = colors.primary, maxLines = 1)
+                    }
                 }
             }
-            IconButton(open, Modifier.size(CloudSpacing.touch), enabled = enabled) {
+            if (task.status == 0) IconButton(open, Modifier.size(CloudSpacing.touch), enabled = enabled) {
                 Icon(Icons.Outlined.FolderOpen, stringResource(R.string.offline_open_location))
             }
             IconButton(copy, Modifier.size(CloudSpacing.touch), enabled = enabled) {

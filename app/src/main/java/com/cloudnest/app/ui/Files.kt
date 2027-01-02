@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,6 +20,7 @@ import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -33,7 +33,6 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.cloudnest.app.R
 import com.cloudnest.app.CloudModel
@@ -46,14 +45,18 @@ import com.cloudnest.app.player.AudioPlayback
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FileBrowser(model: CloudModel, browser: FileBrowserState, onShare: (String) -> Unit,
     openLink: () -> Unit, openOffline: () -> Unit, requestNotifications: () -> Unit,
 ) {
-    val accountId = model.session?.id ?: return
-    val thumbnailClient = remember(model.session) { model.session?.let { model.api.thumbnailClient(it) } }
+    val session = model.session ?: return
+    val accountId = session.id
+    val thumbnailClient = remember(model.api, session) { model.api.thumbnailClient(session) }
+    val thumbnailRefreshes = remember { Semaphore(4) }
     val active = LocalPageActive.current
     suspend fun current() = model.api.active(accountId)
     val context = LocalContext.current
@@ -258,7 +261,7 @@ internal fun FileBrowser(model: CloudModel, browser: FileBrowserState, onShare: 
                         }
                     },
                     modifier = Modifier.weight(1f).fillMaxWidth().then(if (browsing && active) Modifier.nestedScroll(scroll) else Modifier)) {
-                    FileListing(files, pages.loading, pages.error, pages.more, model.grid, browser.selectedPaths, model,
+                    FileListing(files, pages.loading, pages.error, pages.more, model.grid, browser.selectedPaths, thumbnailClient,
                         emptyText = if (search) stringResource(R.string.no_matching_files) else stringResource(R.string.empty_folder),
                         onClick = { if (browser.selecting) browser.toggle(it, files) else open(it) },
                         onLong = { beginSelection(); browser.select(listOf(it)) },
@@ -268,6 +271,10 @@ internal fun FileBrowser(model: CloudModel, browser: FileBrowserState, onShare: 
                         selectionMode = selecting, onSelectRange = { anchor, end ->
                             beginSelection()
                             browser.selectRange(files, anchor, end)
+                        }, resolveThumbnail = { file ->
+                            thumbnailRefreshes.withPermit {
+                                model.api.fileMetadata(session, listOf(file)).single().thumbnailUrls
+                            }
                         })
                 }
             }
@@ -328,13 +335,18 @@ internal fun FileBrowser(model: CloudModel, browser: FileBrowserState, onShare: 
                 }
             }
         }
-        FileCommand.Delete -> CloudDialog(onDismissRequest = ::close, title = { Text("删除 ${action.files.size} 项？") },
-            text = { Text(action.files.singleOrNull()?.name ?: "选中的文件和文件夹将从当前网盘位置移除。") },
-            confirmButton = { CloudButton(stringResource(R.string.delete), {
-                close()
-                perform("已删除文件") { model.api.manage(current(), action.command.id, action.files) }
-            }, danger = true) },
-            dismissButton = { TextButton(onClick = ::close) { Text(stringResource(R.string.cancel)) } })
+        FileCommand.Delete -> {
+            val days = model.profile?.recycleRetentionDays
+            val done = stringResource(R.string.files_deleted)
+            ConfirmationDialog(title = stringResource(R.string.delete_files_title),
+                message = stringResource(R.string.delete_files_message),
+                supportingText = if (days == null) stringResource(R.string.recycle_retention_unknown)
+                    else pluralStringResource(R.plurals.recycle_retention_days, days, days),
+                close = ::close, confirm = {
+                    close()
+                    perform(done) { model.api.manage(current(), action.command.id, action.files) }
+                })
+        }
         FileCommand.Share -> CreateShareSheet(action.files, thumbnailClient, { browser.clearSelection(); close() }) { period, code ->
             browser.busy = true
             model.action {

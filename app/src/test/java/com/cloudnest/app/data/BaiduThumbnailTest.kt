@@ -59,4 +59,32 @@ class BaiduThumbnailTest {
         assertEquals(listOf(cookie, null), requests.map { it.header("Cookie") })
         assertEquals(listOf("https://pan.baidu.com/", "https://pan.baidu.com/"), requests.map { it.header("Referer") })
     }
+
+    @Test
+    fun keepsTheShareVerificationCookieOnTheShareHost() {
+        val requests = mutableListOf<Request>()
+        val accountCookie = "BDUSS=test-session"
+        val sharePage = "https://pan.baidu.com/s/1preview"
+        val client = OkHttpClient().baiduMediaClient(DriveSession("test", cookie = accountCookie), thumbnail = true,
+            referer = sharePage, verifiedShareCookie = "verified")
+            .newBuilder().addInterceptor { chain ->
+                val request = chain.request()
+                requests += request
+                Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("Test")
+                    .body(ByteArray(0).toResponseBody()).apply {
+                        when (request.url.host) {
+                            "pan.baidu.com" -> code(302).header("Location", "https://pcsdata.baidu.com/signed-preview")
+                            "pcsdata.baidu.com" -> code(302).header("Location", "https://thumbnail0.baidupcs.com/preview")
+                            else -> code(200)
+                        }
+                    }.build()
+            }.build()
+
+        client.newCall(Request.Builder().url("https://pan.baidu.com/share/preview").build()).execute().use {
+            assertEquals(200, it.code)
+        }
+        assertEquals(listOf("pan.baidu.com", "pcsdata.baidu.com", "thumbnail0.baidupcs.com"), requests.map { it.url.host })
+        assertEquals(listOf("$accountCookie; BDCLND=verified", accountCookie, null), requests.map { it.header("Cookie") })
+        assertEquals(List(3) { sharePage }, requests.map { it.header("Referer") })
+    }
 }

@@ -20,7 +20,7 @@
 
 | 顶层入口 | 页面和子页面 | 弹窗、底部面板与外部界面 |
 | --- | --- | --- |
-| 首页 | 未登录、我的网盘根目录、子目录、搜索历史、搜索结果、离线下载、新建离线任务 | 登录、更多选项、打开分享链接、网盘分享、目标目录选择、新建文件夹、重命名、批量重命名、文件信息、下载链接、图片预览、删除确认、分享有效期 |
+| 首页 | 未登录、我的网盘根目录、子目录、搜索历史、搜索结果、打开分享链接、网盘分享、分享内搜索、转存记录、离线下载、新建离线任务 | 登录、更多选项、目标目录选择、新建文件夹、重命名、批量重命名、文件信息、下载链接、图片预览、删除确认、分享有效期 |
 | 首页「＋」 | 本机文件选择、视频相册选择 | 系统目录授权、系统多文件选择、系统照片选择 |
 | 传输 | 下载、上传。各自有全部、进行中、已完成、失败四种筛选 | 并发数菜单、取消任务确认、删除记录确认、系统文件管理器或文件查看器 |
 | 设置 | 账号与容量、我的分享、回收站、外观主题、播放设置、播放手势、界面偏好、OSD 信息显示、自定义播放器按钮 | 切换或添加账号、移除账号、退出确认、语言与网络选项、取消分享、再次分享、恢复、永久删除 |
@@ -72,9 +72,9 @@
 | 分享 | 选择 1 天、7 天或永久 | 生成带四位提取码的链接，记录结果，成功后调起系统分享面板。 |
 | 删除 | 确认名称或选中数量 | 从网盘原位置移除，进入回收站管理。成功刷新文件列表和账号信息。 |
 
-**目标目录选择器** 供复制、移动、分享转存、离线下载复用。只显示文件夹，可进入下级、返回上级、点面包屑、加载更多、重试、取消，或确认「选择根目录 / 选择此文件夹」。
+**目标目录选择器** 供复制、移动、分享转存、离线下载复用。分享转存与新建离线任务使用同一组件，分别按账号记忆上次确认的目录。只显示文件夹，可进入下级、返回上级、点面包屑、加载更多、重试、取消，或确认「选择根目录 / 选择此文件夹」。
 
-**文件信息** 单项缺少时间或大小时尝试补查元数据，失败沿用列表数据。选中目录时最多并行查询 3 个目录页，逐步汇总子文件大小、文件数和子文件夹数。父子重复选择只计算一次。统计失败可重试。
+**文件信息** 时间显示为 `YYYY-MM-DD HH:mm`。单项缺少时间或大小时尝试补查元数据，失败沿用列表数据。选中目录时每页最多读取 1000 项，最多并行查询 6 个目录页，逐步汇总子文件大小、文件数和子文件夹数。父子重复选择只计算一次。统计失败可重试。
 
 **批量重命名** 有「规则 / 预览」两个页签。可新增、切换类型、上移、下移、移除规则，按顺序应用。先在本地计算，点击「重命名」才提交。
 
@@ -93,14 +93,17 @@
 
 | 页面 / 操作 | 行为 |
 | --- | --- |
-| 首页 → 更多 → 打开分享 | 手输或点粘贴读取剪贴板首项，点「打开链接」解析百度网盘链接。空输入禁用，格式错误就地提示。 |
+| 首页 → 更多 → 打开分享 | 全屏页面可点击标签或左右滑动切换「单个打开 / 批量转存」，保留两页各自的输入。右上角时钟打开本账号的转存记录。 |
+| 单个打开 | 进入时读取剪贴板并填入链接及提取码。可重新粘贴、手动修改或清空链接。最近打开可直接重开或清空，显示最近一次验证结果及已转存状态。 |
 | 外部链接或系统分享 | Android VIEW 接收百度 HTTPS 分享链接，SEND 接收纯文本。应用获得焦点或剪贴板变化时检查分享文本，提示「查看 / 取消」，同一链接去重。 |
-| 未登录打开分享 | 提示登录，成功后继续打开原分享。取消会关闭待打开的分享。 |
-| 网盘分享 → 提取码 | 可从 URL 的 pwd 或文本「提取码 / 密码」识别。无提取码时先尝试读取，手填四位字母或数字后自动加载。列表成功后隐藏输入框。 |
-| 浏览分享 | 未选择时点文件夹进入，点文件选中。长按文件夹可直接选择整夹。已有选择时点条目增减选择。支持面包屑、上一级、全选、取消全选、关闭。 |
-| 保存到网盘 | 选中项目后启用。选择目标目录并提交，转存时显示进度，成功关闭并刷新首页及容量，失败保留界面和错误。 |
+| 未登录打开分享 | 提示登录，成功后继续打开原分享。批量链接可以在登录前录入。 |
+| 批量转存 | 粘贴分享文本时每条链接独占一行，也可用竖屏摄像头或从相册选图扫码。按短码去重后逐条校验，可补填提取码或重试并用右侧圆圈勾选。「保存到」同行右侧可选择同名策略。键盘弹出时保持底栏原位，列表使用键盘上方的可见空间。 |
+| 网盘分享 | 吸顶搜索框沿用首页样式。搜索范围可选整个分享或当前文件夹，结果显示从分享根目录起算的路径并高亮关键词。标题显示分享者与头像，头像无法读取时显示姓名首字。副标题显示文件总大小和 `YYYY-MM-DD` 有效期。含文件夹的分享打开即开始递归统计大小。搜索输入时底栏保持原位，列表使用键盘上方的可见空间。支持面包屑、列表与网格、排序、全选及单项圆形勾选。 |
+| 保存到网盘 | 选中后显示底部操作栏，目标目录沿用「新建离线任务」的保存位置选择器，默认显示并打开该账号上一次确认的分享转存目录。单条和批量共用此默认位置。转存成功后刷新首页及容量，失败时保留界面和错误。 |
+| 同名处理 | 单条和批量默认「智能处理」，也可选「同名跳过」「保留两者」「覆盖同名」。智能处理依次核对文件名、大小和 MD5，三项均能确认一致时才跳过。同名且任一项不同，或补查后仍只能确认同名时，保留两者。副本使用 `名称(1).扩展名` 递增编号。两个同名文件夹始终合并，文件与文件夹同名时「覆盖同名」保留两者。 |
+| 转存记录 | 按登录账号读取 CloudNest 在本机保存的转存和打开记录，同一分享短码归为一条。顶部可点击或横滑切换「全部／已转存／未转存／分享失效」。记录右侧可复制原分享链接及提取码，失效时复制按钮禁用。勾选圆圈后底部显示居中的「删除」。点击记录可查看时间、结果、错误，也可重新打开分享或进入转存目标目录。 |
 | 设置 → 我的分享 | 合并设备记录与百度分享列表，按时间倒序。点击或横滑切换全部、分享有效、分享过期、分享失败。可刷新、重试。 |
-| 有效记录 → 分享 | 有链接时直接打开系统分享面板，复用原链接。 |
+| 有效记录 → 复制链接 | 将原链接复制到剪贴板，有提取码时一并保留。有效期使用 `YYYY-MM-DD HH:mm` 显示。 |
 | 过期记录 → 再次分享 | 选择新有效期，按原文件 ID 找回源文件，创建新链接并分享。找不到全部源项时提示回首页重新选择。 |
 | 取消分享 | 仅有效且有分享编号的记录可选，支持长按拖选、全选。确认后按 100 条分批撤销，更新本地记录并重新同步。 |
 
@@ -117,11 +120,11 @@
 
 | 页面或按钮 | 行为 |
 | --- | --- |
-| 正在下载 / 下载失败 / 已完成 | 点标签或横滑切换。刷新从头拉取，按 50 条分页。当前分类为空且还有后续页时继续查找。运行中任务在页面活跃时每 8 秒查询详情。 |
-| 任务卡片 | 显示任务名、大小、日期、状态及可计算的进度。点文件夹跳到首页保存目录，点复制复制源链接，缺字段时先查详情。 |
+| 正在下载 / 下载失败 / 已完成 | 点标签或横滑切换。刷新从头拉取，按 50 条分页。当前分类为空且还有后续页时继续查找。页面活跃时立即查询运行中的任务详情，之后每 8 秒继续查询。 |
+| 任务卡片 | 显示任务名、总大小和创建时间。运行中在名称下显示进度条，在大小和时间右侧显示可计算的百分比。点复制可复制源链接，已完成的任务可点文件夹跳到首页保存目录。缺字段时先查详情。 |
 | 「＋」新建离线任务 | 每行一个 HTTP、HTTPS、FTP、磁力或 eD2k 链接。忽略空行，指出第一条无效链接的行号。 |
 | 保存到 | 选择同一批任务的网盘目标文件夹，初始为根目录。 |
-| 提交任务 | 所有非空行有效时可提交。逐条发送，全部成功回到正在下载。部分失败时显示成功数及首个错误，保留未提交链接供重试。 |
+| 提交任务 | 所有非空行有效时可提交。逐条发送，全部成功回到正在下载。部分失败时显示成功数和错误，保留剩余链接。服务端结果无法确认时停止当前批次并刷新历史。 |
 | 删除记录 | 默认只删除任务记录。勾选「同时将对应网盘文件移到回收站」后先核对任务产物，再删除对应网盘文件。无法确认对应关系时保留记录并提示。 |
 
 ### 8. 上传入口与传输中心
@@ -132,7 +135,7 @@
 | 上传照片 | 打开系统图片多选器，选完直接加入上传队列。 |
 | 上传视频 | 请求视频访问权限，支持相册筛选、多选、管理部分授权、前往系统设置、读取失败重试。选中后点上传。 |
 | 传输 → 下载 / 上传 | 标签或横滑切换。两类任务分别记住筛选，按完成时间或创建时间的本地日期分组，最新在前。 |
-| 全部 / 进行中 / 已完成 / 失败 | 进行中包含排队、等待 Wi-Fi、运行和暂停。卡片显示大小、进度、速度、预计剩余时间或错误信息。传输中每秒更新一次，速度按最近 2 秒的传输量计算，连续 3 秒没有新进度时隐藏速度和剩余时间。 |
+| 全部 / 进行中 / 已完成 / 失败 | 进行中包含排队、等待 Wi-Fi、运行和暂停。卡片显示大小、进度、速度、预计剩余时间或错误信息。日期使用 `YYYY-MM-DD`，分组标题保留「今天」和「昨天」。传输中每秒更新一次，速度按最近 2 秒的传输量计算，连续 3 秒没有新进度时隐藏速度和剩余时间。 |
 | 同时传输数量 | 上传和下载分别设置 1、2、3 个，默认各 1 个。限制的是任务数，每个文件内部仍可分片并发。同一账号上传到相同目标路径的任务依次执行。 |
 | 全部暂停 / 全部开始 | 对当前账号、当前方向的未完成队列操作。存在可暂停任务时全部暂停，全部暂停后可全部开始。 |
 | 单个暂停 / 继续 | 下载保留可验证的连续数据，单文件上传继续时重新发起。文件夹上传可跳过已登记且未变化的子文件。 |
@@ -216,6 +219,7 @@
 | GET PCS /quota · method=info | app_id=266719 | used、total，total 无效时取 quota。要求已用非负且总容量大于 0。 |
 | GET PAN /api/list | web 公共参数，dir、page、num=100、order=name/time/size、desc=0/1。分享转存选目录时另带 bdstoken | list 文件数组。原始条目达到 100 条时允许加载下一页。目标目录选择在客户端筛选 isdir。 |
 | GET PAN /api/list 兼容请求 | 普通目录查询出现业务错误时，用 dir、order、desc、clienttype=0、num、page 及网盘客户端 User-Agent 再请求 | 仍读取 list。带 bdstoken 的转存目录查询单独处理错误。 |
+| GET PAN /api/list 文件信息统计 | dir、order=name、desc=0、clienttype=0、num=1000、page，使用网盘客户端 User-Agent | 分页读取目录内容，递归统计文件大小和数量。 |
 | GET PCS /file · method=search | path=/、wd=关键词、re=1 | list 文件数组。递归搜索整个网盘，客户端一次展示结果。 |
 | POST PCS /file · method=mkdir | 查询 path=新目录完整路径，空请求体 | 成功状态。新建文件夹及文件夹上传复用。 |
 
@@ -261,25 +265,39 @@
 | --- | --- | --- |
 | GET PAN /api/gettemplatevariable | web 公共参数，fields=["bdstoken"] | result.bdstoken、data.bdstoken 或顶层 bdstoken。用于后续校验和转存。 |
 | POST PAN /share/verify | 查询 app_id=250528、channel=chunlei、web=1、clienttype=0、surl、t=毫秒时间戳、bdstoken。表单 pwd、vcode=""、vcode_str="" | 从 Set-Cookie 取 BDCLND，或使用 URL 编码后的 randsk。无提取码时跳过此请求。 |
-| GET PAN /share/list | 查询 app_id=250528、channel=chunlei、web=5、shorturl、bdstoken、page、num=100、order=name、desc=0。根目录 root=1，子目录 root=0 加 dir | list、has_more、uk 或 share_uk、share_id 或 shareid。后两组标识分别表示分享者和分享编号。 |
-| GET PAN /api/list | web 公共参数，bdstoken、dir、page、num=100、order=name、desc=0 | 账号自己的目录列表，供选择转存位置。 |
-| POST PAN /share/transfer | web 公共参数，查询 shareid、from=分享者 ID、bdstoken。表单 fsidlist=选中文件 ID 数组、path=目标目录 | 检查 info 各项。taskid 为空或为 0 时直接成功，否则查询任务。 |
-| GET PAN /share/taskquery | web 公共参数，taskid、bdstoken | status=success 成功，failed 或 fail 失败。其他状态继续等待。每 1.5 秒查询，最多 30 次。 |
+| GET PAN /share/list | 查询 app_id=250528、channel=chunlei、web=5、shorturl、bdstoken、page、num=100、order=name、desc=0。根目录 root=1，子目录 root=0 加 dir | list、has_more、uk 或 share_uk、share_id / shareid / shareId。后两组标识分别表示分享者和分享编号。根目录存在 title 时取末段用于摘要标题。从响应外层、data 及分享信息对象补充可选昵称、头像和有效期。 |
+| GET PAN /pcloud/user/getinfo | web 公共参数，method=userinfo、query_uk=分享者 UK，使用当前分享作为 Referer | 补充匹配分享者资料的昵称与头像 URL。头像读取 photo、avatar_url、avatar 或 portrait 中可用的百度图片地址，经 HTTPS 加载图片。 |
+| GET PAN /s/… | 已验证的分享会话和对应分享链接，与 /share/list 返回的分享编号核对。支持百度网盘同源 HTTPS 跳转 | 从匹配的页面初始化数据补充昵称、头像及有效期。优先读取绝对日期或时间戳，明确标为限时分享时也可根据剩余秒数计算。永久链接显示「永久」，未取得有效期时显示「有效期未知」。 |
+| GET PAN /share/list 子目录兼容请求 | 原方式返回 2 或 -9 时，使用根目录返回的 uk、shareid，带 dir、page、num、bdstoken、showempty=0、view_mode=1、order=name、desc=0、web=1、clienttype=0 | 读取子目录 list 及 has_more，复用原分享会话。 |
+| GET PAN /api/list | web 公共参数，bdstoken、dir、page、num=100、order=name、desc=0 | 账号自己的目录列表，供选择转存位置和检查重名。 |
+| POST PCS /rest/2.0/pcs/file | `method=mkdir` 用 path 创建暂存目录。`method=meta` 和 `method=delete` 的 multipart `param.list` 使用 path。`method=move` 使用 from/to | 优先补查目标项的大小和 MD5。需要暂存时核对实际暂存项，再补查校验值。保留副本先在暂存目录改名，再移动到目标目录。操作完成或百度明确返回失败时清理已确认的空目录。 |
+| POST PAN /share/transfer | web 公共参数，查询 shareid、from=分享者 ID、bdstoken。表单 fsidlist=选中文件 ID 数组、path=目标目录 | 检查 info 及 extra.list 各项。支持数字或字符串形式的正数 task_id 或 taskid，存在时查询任务。 |
+| GET PAN /share/taskquery | web 公共参数，taskid、shareid、from、bdstoken，并沿用分享链接 Referer | status=success 成功，failed、fail 或非零 task_errno 失败。其他状态每 1.5 秒查询一次，最多 30 次。 |
+| POST PAN /api/filemanager | `opera=move`、`async=2`、`onnest=fail`、`bdstoken`、`newVerify=1`、`clienttype=0`、`app_id=250528`、`web=1`。表单 `filelist` 各项包含 `path`、`dest`、`newname`、`ondup`，覆盖时使用 `overwrite` | 仅用暂存文件覆盖目标的同名文件，文件夹的合并由客户端逐层处理。返回 taskid 时进入任务查询。 |
+| GET PAN /share/taskquery | 文件管理任务仅带 `taskid`、`clienttype=0`、`app_id=250528`、`web=1`，使用网盘主页面 Referer | 检查 status、task_errno 和 list 的逐项 error_code。移动失败时在记录里提示暂存目录。 |
+
+整个分享的搜索使用上述分享目录接口递归遍历并按文件名在本地匹配。当前文件夹搜索及类型筛选使用已读列表。分享总大小从根目录开始递归计入子文件，统计完成后展示。打开与转存记录显示 YYYY-MM-DD HH:mm。ZXing 在设备上解码摄像头或系统照片选择器返回的图像，识别结果进入同一百度链接解析流程。
+
+个人版转存的参数参考 [BaiduPCS-Go 的转存实现](https://github.com/qjfoidnh/BaiduPCS-Go/blob/1b9131817aaf8ca7dee24bc00e33ebc4c7a5cc73/baidupcs/transfer.go)。分享者资料查询参考 [BaiduPCS-Rust 的用户信息请求](https://github.com/komorebiCarry/BaiduPCS-Rust/blob/745b74e1b730495d09111dae42d0db15fa4d9367/backend/src/netdisk/client.rs#L611-L628)。子目录兼容参数、task_id 和任务错误字段参考 [BaiduPCS-Rust 的个人版分享实现](https://github.com/komorebiCarry/BaiduPCS-Rust/blob/745b74e1b730495d09111dae42d0db15fa4d9367/backend/src/netdisk/client.rs#L2608-L3125)。
+
+个人版分享转存不提供同名参数。同名覆盖使用 Web 文件管理移动，`ondup` 写入 `filelist` 单项。编号副本使用 PCS 移动在暂存目录改名后再移入目标。参考 [BaiduPCS-Rust 的文件管理实现](https://github.com/komorebiCarry/BaiduPCS-Rust/blob/745b74e1b730495d09111dae42d0db15fa4d9367/backend/src/netdisk/client.rs#L4462-L4814) 和 [BaiduPCS-Rust 的文件管理类型定义](https://github.com/komorebiCarry/BaiduPCS-Rust/blob/745b74e1b730495d09111dae42d0db15fa4d9367/backend/src/netdisk/types.rs#L1057-L1107)。
+
+账号历史转存没有可确认的百度枚举接口。`/share/record` 返回账号创建的分享，`/share/taskquery` 需要已知任务号。BaiduPCS-Rust 的 `GET /api/v1/transfers` 读取其服务自己的任务和历史存储。CloudNest 的转存记录按账号从本地存储读取。参考 [BaiduPCS-Rust 的分享列表](https://github.com/komorebiCarry/BaiduPCS-Rust/blob/745b74e1b730495d09111dae42d0db15fa4d9367/backend/src/netdisk/client.rs#L3987-L4043) 和 [BaiduPCS-Rust 的转存列表处理](https://github.com/komorebiCarry/BaiduPCS-Rust/blob/745b74e1b730495d09111dae42d0db15fa4d9367/backend/src/server/handlers/transfer.rs#L273-L333)。
 
 ### 17. 离线下载接口
 
-所有请求使用 CLOUD 路径和账号 Cookie。除磁力元数据查询外，method、app_id 和业务参数均在 URL 中。POST 使用空表单体，磁力查询把所有参数放在表单中。
+所有请求使用 CLOUD 路径和账号 Cookie。除磁力元数据查询外，method、app_id 和业务参数均在 URL 中。POST 使用空请求体，磁力查询把所有参数放在表单中。磁力查询限时 6 秒，其余离线请求限时 18 秒。
 
 | HTTP 方法 / method | 输入 | 输出 |
 | --- | --- | --- |
 | POST list_task | start=偏移量、limit=50、status=255、need_task_info=1 | task_info、total，用于列表和下一页偏移。 |
 | GET query_task | op_type=1、task_ids=逗号分隔的任务 ID | task_info，按任务 ID 合并最新详情和进度。 |
 | POST query_magnetinfo | 表单 method、app_id、source_url、save_path、type=4 | magnet_info 数组。按数量生成从 1 开始的选中序号。 |
-| POST add_task | task_from=0、source_url、save_path、selected_idx。普通链接传空字符串，磁力任务传逗号分隔的序号 | 正数 task_id。缺失时提示刷新列表确认。 |
+| POST add_task | task_from=0、source_url、save_path、selected_idx。普通链接传空字符串，磁力任务传逗号分隔的序号 | 正数 task_id，用于立即显示新任务并查询详情。提交结果无法确认时保留链接，提示刷新列表。 |
 | POST cancel_task | task_id | 成功状态。删除运行中的任务时先取消。 |
 | POST delete_task | task_id | 成功状态。仍在处理中时等待 600 毫秒再试一次。 |
 
-**任务字段** task_info 支持数组和按 ID 索引的对象。读取 task_id、task_name、save_path、status、file_size、finished_size、source_url、create_time、finish_time、file_list。子文件包含 file_name、file_size、fs_id。详情缺失时保留原有字段。大小缺失时尝试从子文件或完成字节数推算。
+**任务字段** task_info 支持数组和按 ID 索引的对象。读取 task_id、task_name、save_path、status、file_size、finished_size、source_url、create_time、finish_time、file_list。子文件包含 file_name、file_size、fs_id。列表先显示，再查询运行中的任务详情。总大小可由子文件、磁力预查结果、eD2k 链接或任务完成后的字节数补齐。运行中总大小未知时，显示不定进度。
 
 | status | 客户端状态 |
 | --- | --- |
@@ -333,7 +351,7 @@ precreate 有两种请求方式。能取得账号 uk 时，额外发送 target_p
 | PlayerActivity / MediaSession · LOAD_MEDIA | account、id、path、name、size、modified、force、position。position 以毫秒计 | SessionResult。成功可附 existing、audioOnly，失败附 message。 |
 | MediaSession · STOP_VIDEO | 当前视频控制器发起，空参数 | 停止视频、保存位置、清理播放资源并返回成功状态。 |
 | 系统分享 / 剪贴板 / 文件打开 | 分享文本、下载链接、User-Agent 或本地 URI | 系统分享选择器、复制结果或系统文件查看器。 |
-| 本地持久化 | 账号、分享历史、搜索历史、传输配置与进度、播放配置与位置 | 账号及分享记录由 Android Keystore 密钥加密保存。偏好、任务记录和传输检查点用于恢复界面及后台工作。 |
+| 本地持久化 | 账号、分享历史、最近打开、转存记录、上次转存目录、搜索历史、传输配置与进度、播放配置与位置 | 账号及分享记录由 Android Keystore 密钥加密保存。偏好、任务记录和传输检查点用于恢复界面及后台工作。 |
 
 ### 21. 主要错误处理
 
@@ -368,15 +386,17 @@ precreate 有两种请求方式。能取得账号 uk 时，额外发送 target_p
 
 1. 选中项目 → 选择有效期 → 生成四位码 → /share/pset。
 2. 成功时保存带提取码的链接并打开系统分享面板。失败时保存错误供「我的分享」查看。
-3. 我的分享先读本机记录，再分页同步 /share/record，按分享 ID 或短码合并。有效记录可复用链接或取消，过期记录可再次分享。
+3. 我的分享先读本机记录，再分页同步 /share/record，按分享 ID 或短码合并。有效记录可复制链接或取消分享，过期记录可再次分享。
 4. 再次分享时优先查原路径所在目录，必要时按名称搜索。全部原文件 ID 匹配后创建新分享。
 
 ### 25. 打开分享并转存
 
-1. 首页粘贴、系统打开或剪贴板识别 → 解析短码和提取码 → 登录检查。
-2. 取 bdstoken → 有提取码时调用 /share/verify → 用账号 Cookie 和分享会话请求 /share/list。目录切换和分页复用当前分享会话。
-3. 选中资源 → 读取自己的文件夹 → 选择目标路径 → /share/transfer 发送分享者、分享编号和选中项目 ID。
-4. 有任务编号时轮询 /share/taskquery。成功后刷新首页和容量。达到轮询上限时提示百度仍在处理，可稍后刷新目标目录。
+1. 首页打开分享、粘贴或扫码导入 → 解析短码和提取码 → 登录检查。系统 VIEW 和 SEND 可以直接进入单条分享。
+2. 取 bdstoken → 有提取码时调用 /share/verify → 用账号 Cookie 和分享会话请求 /share/list。目录切换、分页和分享内搜索复用会话。
+3. 单条分享可选择任意文件或文件夹。批量模式按已选分享转存根目录条目。对选中的上级文件夹及其子项去重，先核对目标目录，无同名项按最多 100 项一批转存。同名文件夹读取下一级列表继续合并。
+4. 文件按所选策略处理。智能处理先匹配包含后缀的完整文件名。只有完整文件名相同才比较大小，只有确认大小相同才比较 MD5。优先读取已有网盘文件的元数据，仍有缺项时通过暂存补查。三项均一致才跳过，确认有差异或补查后仍无法确认一致时以递增编号保留新副本。覆盖同名通过网盘移动暂存文件完成。
+5. 有任务编号时轮询 /share/taskquery。达到轮询上限时提示百度仍在处理，可稍后刷新目标目录。每条分享写入本机转存记录，随后刷新首页和容量。
+6. 转存记录合并本机转存尝试与尚无尝试记录的已打开分享。按转存结果和最近获取的分享有效期分类。可复制原始分享链接，勾选后删除本地记录。
 
 ### 26. 上传与秒传
 
@@ -419,7 +439,7 @@ precreate 有两种请求方式。能取得账号 uk 时，额外发送 target_p
 | 页面导航和设置 | ui/CloudNest.kt、ui/AppearanceSettings.kt、ui/PlaybackSettings.kt、ui/SettingsComponents.kt |
 | 文件浏览和管理 | ui/Files.kt、ui/FileBrowserControls.kt、ui/FileSelection.kt、ui/FileCommands.kt、ui/FileInfo.kt、ui/BatchRenameSheet.kt、data/BatchRename.kt、data/DriveModels.kt |
 | 网络请求和图片 | data/BaiduApi.kt、CloudNestApplication.kt、ui/DownloadLinks.kt |
-| 分享及回收站 | ui/Shares.kt、ui/MyShares.kt、ui/Recycle.kt、data/ShareRecord.kt、data/WebShare.kt |
+| 分享及回收站 | ui/OpenShareScreen.kt、ui/BatchShareScreen.kt、ui/ShareFilesScreen.kt、ui/Shares.kt、ui/MyShares.kt、ui/Recycle.kt、data/IncomingShare.kt、data/ShareMetadata.kt、data/ShareRecord.kt、data/WebShare.kt |
 | 离线下载 | ui/OfflineDownloads.kt、data/OfflineDownload.kt |
 | 上传、下载和任务 | ui/LocalUploadPicker.kt、ui/VideoUploadPicker.kt、ui/TransferScreen.kt、ui/TransferLimitMenu.kt、transfer/Transfers.kt、transfer/TransferSlots.kt、transfer/WifiNetworks.kt、data/BaiduUpload.kt |
 | 目录与续传 | transfer/FolderUpload.kt、transfer/FolderDownload.kt、transfer/DownloadDestination.kt、transfer/DownloadMedia.kt、transfer/DownloadPart.kt |

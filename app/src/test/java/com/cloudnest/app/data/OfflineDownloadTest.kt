@@ -1,6 +1,7 @@
 package com.cloudnest.app.data
 
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,12 +25,30 @@ class OfflineDownloadTest {
         val links = listOf("https://example.com/first", "https://example.com/second", "https://example.com/third")
         val attempted = mutableListOf<String>()
         val error = IOException("request failed")
+        val first = OfflineTask.from(JSONObject("""{"task_id":1,"status":1}"""))!!
+        val third = first.copy(id = 3)
         val result = submitOfflineSources(links) { link ->
             attempted.add(link)
             if (link == links[1]) throw error
+            if (link == links[0]) first else third
         }
         assertEquals(links, attempted)
-        assertEquals(OfflineSubmissionResult(2, listOf(links[1]), error), result)
+        assertEquals(OfflineSubmissionResult(listOf(first, third), listOf(links[1]), error), result)
+    }
+
+    @Test
+    fun preservesCreatedTasksAndStopsTheBatchAfterAnUnconfirmedSubmission() = runBlocking {
+        val links = listOf("https://example.com/one", "https://example.com/two", "https://example.com/three")
+        val created = OfflineTask.from(JSONObject("""{"task_id":"9007199254740993","status":1}"""))!!
+        val error = OfflineSubmissionUnconfirmed()
+        val attempted = mutableListOf<String>()
+        val result = submitOfflineSources(links) { link ->
+            attempted.add(link)
+            if (link == links[1]) throw error
+            created
+        }
+        assertEquals(links.take(2), attempted)
+        assertEquals(OfflineSubmissionResult(listOf(created), links.drop(1), error), result)
     }
 
     @Test
@@ -149,6 +168,34 @@ class OfflineDownloadTest {
         assertEquals(16L, OfflineTask.from(record)?.size)
         record.put("status", 1)
         assertEquals(-1L, OfflineTask.from(record)?.size)
+    }
+
+    @Test
+    fun usesMagnetFileSizesOnlyWhenTheEntireListHasSizes() {
+        assertEquals(30L, JSONArray("""[{"file_size":"20"},{"size":10}]""").offlineMagnetSize())
+        assertNull(JSONArray("""[{"file_size":"20"},{}]""").offlineMagnetSize())
+        assertNull(JSONArray("""[{"file_size":"9223372036854775807"},{"file_size":1}]""").offlineMagnetSize())
+    }
+
+    @Test
+    fun usesEd2kLinkSizeUntilBaiduReportsTheTotal() {
+        val record = JSONObject("""{"task_id":1,"status":1,"file_size":0,"finished_size":5,
+            "source_url":"ed2k://|file|test.txt|20|0123456789abcdef0123456789abcdef|/"}""")
+        val initial = OfflineTask.from(record)!!
+        assertEquals(20L, initial.size)
+        assertEquals(0.25f, initial.progress)
+        record.put("file_size", 25)
+        assertEquals(25L, OfflineTask.from(record)?.size)
+    }
+
+    @Test
+    fun keepsFinishedTasksOutOfTheRunningTabWhenHistoryLagsBehindDetails() {
+        val listed = OfflineTask.from(JSONObject("""{"task_id":1,"status":1,"file_size":"0"}"""))!!
+        val finished = OfflineTask.from(JSONObject("""{"status":0,"finished_size":20}"""), "1")!!
+        val merged = listed.withUpdate(finished).withUpdate(listed)
+        assertFalse(merged.running)
+        assertEquals(0, merged.status)
+        assertEquals(20L, merged.size)
     }
 
     @Test

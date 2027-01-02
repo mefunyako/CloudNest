@@ -2,6 +2,8 @@ package com.cloudnest.app.data
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ShareRecordTest {
@@ -17,6 +19,23 @@ class ShareRecordTest {
         assertEquals(ShareStatus.Expired, entry.status(now + 60_000))
         val expired = requireNotNull(ShareRecord.remote(json.put("expiredType", -1).put("expiredTime", 0), now))
         assertEquals(ShareStatus.Expired, expired.status(now))
+    }
+
+    @Test
+    fun cloudRecordAbsoluteExpiryTakesPriorityOverRemainingSeconds() {
+        val json = JSONObject("""{"shareId":"123","lastExpireTime":1800000000,"expiredTime":60,"expiredType":1}""")
+        val entry = requireNotNull(ShareRecord.remote(json, 1_700_000_000_000L))
+        assertEquals(1_800_000_000_000L, entry.expiresAt)
+    }
+
+    @Test
+    fun findsExactOwnedShareByIdOrByShortCodeWhenIdIsUnavailable() {
+        val link = requireNotNull(ShareLink.parse("https://pan.baidu.com/s/1abc?pwd=xyz9"))
+        val record = JSONObject("""{"shareId":"123","shortlink":"http://pan.baidu.com/s/1abc"}""")
+        assertTrue(record.matchesShareRecord(link, "123"))
+        assertFalse(record.matchesShareRecord(link, "124"))
+        assertTrue(record.matchesShareRecord(link, ""))
+        assertFalse(record.put("shortlink", "https://pan.baidu.com/s/1abc2").matchesShareRecord(link, ""))
     }
 
     @Test
